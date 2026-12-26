@@ -1,4 +1,4 @@
-name: Release Pipeline
+name: DVX-CLM CICD Pipeline
 
 on:
   push:
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   backend-verify:
-    name: Verify Backend
+    name: Build Backend
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
