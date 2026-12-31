@@ -110,3 +110,36 @@ export interface VerifyResponse {
     iat: string;
   } | null;
 }
+
+export interface ClientInstallationRecord {
+  id: number;
+  app_id: string;
+  device_id: string;
+  shop_name: string | null;
+  app_version: string | null;
+  license_id: string | null;
+  plan: string | null;
+  status: string | null;
+  activated_at: string | null;
+  expiry_date: string | null;
+  last_event: string | null;
+  os: string | null;
+  last_seen_at: string;
+  created_at: string;
+}
+
+export interface InstallationSummary {
+  totalDevices: number;
+  activeLicenses: number;
+  trials: number;
+  expiredOrUnactivated: number;
+  activeLast24h: number;
+}
+
+export interface InstallationsResponse {
+  items: ClientInstallationRecord[];
+  total: number;
+  limit: number;
+  offset: number;
+  summary: InstallationSummary;
+}

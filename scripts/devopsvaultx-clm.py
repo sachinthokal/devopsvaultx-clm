@@ -92,6 +92,17 @@ def sync_remote_to_local() -> None:
             ],
             BACKEND_DIR,
         )
+        raw_sql = temp_sql.read_text(encoding="utf-8")
+        filtered_lines = [
+            line
+            for line in raw_sql.splitlines()
+            if not re.match(
+                r'^\s*INSERT\s+INTO\s+"?(?:d1_migrations|sqlite_sequence)"?\b',
+                line,
+                re.IGNORECASE,
+            )
+        ]
+        temp_sql.write_text("\n".join(filtered_lines) + "\n", encoding="utf-8")
         run_step(
             [
                 npx_cmd,

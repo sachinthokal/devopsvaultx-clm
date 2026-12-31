@@ -11,12 +11,88 @@ import {
   DEVICE_ID_REGEX,
   PLAN_META,
   PLANS,
+  type ClientInstallationRecord,
   type DashboardStats,
+  type InstallationSummary,
   type LicenseEventRecord,
   type LicensePlan,
   type LicenseRecord,
   type VerifyResponse,
 } from './types';
+
+function formatRelativeTime(isoStr: string): string {
+  const ms = Date.parse(isoStr);
+  if (!Number.isFinite(ms)) return isoStr;
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return 'just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
+function isRecentlyOnline(isoStr: string): boolean {
+  const ms = Date.parse(isoStr);
+  return Number.isFinite(ms) && Date.now() - ms <= 15 * 60 * 1000;
+}
+
+function formatShortDate(isoStr: string | null): string {
+  if (!isoStr) return '—';
+  const ms = Date.parse(isoStr);
+  if (!Number.isFinite(ms)) return isoStr;
+  return new Date(ms).toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function formatDaysRemaining(expiryIso: string | null): {
+  label: string;
+  cls: 'days-ok' | 'days-warn' | 'days-expired';
+} | null {
+  if (!expiryIso) return null;
+  const ms = Date.parse(expiryIso);
+  if (!Number.isFinite(ms)) return null;
+  const days = Math.ceil((ms - Date.now()) / (24 * 60 * 60 * 1000));
+  if (days < 0) return { label: 'Expired', cls: 'days-expired' };
+  if (days <= 14) return { label: `${days}d left`, cls: 'days-warn' };
+  return { label: `${days}d left`, cls: 'days-ok' };
+}
+
+function formatOsLabel(os: string | null): string {
+  if (!os) return '';
+  const lower = os.toLowerCase();
+  if (lower.includes('wsl')) return 'Linux (WSL2)';
+  if (lower.includes('windows 11')) return 'Windows 11';
+  if (lower.includes('windows 10')) return 'Windows 10';
+  if (lower.includes('windows')) return 'Windows';
+  if (lower.includes('darwin') || lower.includes('mac')) return 'macOS';
+  if (lower.includes('linux')) return 'Linux';
+  return os;
+}
+
+function formatEventLabel(ev: string | null): string {
+  if (!ev) return '—';
+  const map: Record<string, string> = {
+    LICENSE_ACTIVATED: 'Activated',
+    APP_HEARTBEAT: 'Heartbeat',
+    APP_LAUNCHED: 'Launched',
+    HEARTBEAT: 'Heartbeat',
+    LICENSE_RENEWED: 'Renewed',
+    LICENSE_EXPIRED: 'Expired',
+  };
+  return (
+    map[ev.toUpperCase()] ??
+    ev
+      .toLowerCase()
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase())
+  );
+}
 
 function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -144,12 +220,24 @@ export default function App() {
     [apiUrl, token],
   );
 
+  // Navigation tab
+  const [activeTab, setActiveTab] = useState<'licenses' | 'installations'>('licenses');
+
   // Dashboard state
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [licenses, setLicenses] = useState<LicenseRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
+
+  // Client Installations state
+  const [installations, setInstallations] = useState<ClientInstallationRecord[]>([]);
+  const [installSummary, setInstallSummary] = useState<InstallationSummary | null>(null);
+  const [installTotal, setInstallTotal] = useState(0);
+  const [installLoading, setInstallLoading] = useState(false);
+  const [installSearch, setInstallSearch] = useState('');
+  const [debouncedInstallSearch, setDebouncedInstallSearch] = useState('');
+  const [installStatusFilter, setInstallStatusFilter] = useState('');
 
   // Filters & Pagination
   const PAGE_SIZE = 50;
@@ -252,6 +340,45 @@ export default function App() {
       void loadLicenses();
     }
   }, [client, loadLicenses]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedInstallSearch(installSearch.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [installSearch]);
+
+  const loadInstallations = useCallback(async () => {
+    if (!client) return;
+    setInstallLoading(true);
+    setBannerError(null);
+    try {
+      const res = await client.listInstallations({
+        q: debouncedInstallSearch || undefined,
+        status: installStatusFilter || undefined,
+        limit: 100,
+      });
+      setInstallations(res.items);
+      setInstallTotal(res.total);
+      setInstallSummary(res.summary);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to load installations';
+      if (msg.includes('401') || msg.toLowerCase().includes('unauthorized')) {
+        handleLogout();
+        setLoginError('Session expired or invalid ADMIN_TOKEN.');
+      } else {
+        setBannerError(msg);
+      }
+    } finally {
+      setInstallLoading(false);
+    }
+  }, [client, debouncedInstallSearch, installStatusFilter, handleLogout]);
+
+  useEffect(() => {
+    if (client && activeTab === 'installations') {
+      void loadInstallations();
+    }
+  }, [client, activeTab, loadInstallations]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -407,6 +534,206 @@ export default function App() {
 
       {bannerError && <div className="alert alert-error">{bannerError}</div>}
 
+      <div className="tab-bar">
+        <button
+          type="button"
+          className={`tab-btn${activeTab === 'licenses' ? ' active' : ''}`}
+          onClick={() => setActiveTab('licenses')}
+        >
+          Licenses
+        </button>
+        <button
+          type="button"
+          className={`tab-btn${activeTab === 'installations' ? ' active' : ''}`}
+          onClick={() => setActiveTab('installations')}
+        >
+          Client Installations (Live Status)
+        </button>
+      </div>
+
+      {activeTab === 'installations' ? (
+        <>
+          <section className="kpi-grid">
+            <div className="kpi-card">
+              <div className="kpi-label">Total Installed Devices</div>
+              <div className="kpi-value">{installSummary?.totalDevices ?? '—'}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">Active Licenses</div>
+              <div className="kpi-value" style={{ color: '#6ee7b7' }}>
+                {installSummary?.activeLicenses ?? '—'}
+              </div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">Trials (TRIAL_14D)</div>
+              <div className="kpi-value" style={{ color: '#93c5fd' }}>
+                {installSummary?.trials ?? '—'}
+              </div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">Expired / Unactivated</div>
+              <div className="kpi-value" style={{ color: '#fbbf24' }}>
+                {installSummary?.expiredOrUnactivated ?? '—'}
+              </div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">Active Last 24h</div>
+              <div className="kpi-value" style={{ color: '#a5b4fc' }}>
+                {installSummary?.activeLast24h ?? '—'}
+              </div>
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="toolbar">
+              <input
+                className="input search-input"
+                placeholder="Search by Shop Name, Device ID, License ID..."
+                value={installSearch}
+                onChange={(e) => setInstallSearch(e.target.value)}
+              />
+              <select
+                className="select"
+                value={installStatusFilter}
+                onChange={(e) => setInstallStatusFilter(e.target.value)}
+              >
+                <option value="">All Statuses</option>
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="EXPIRED">EXPIRED</option>
+                <option value="UNACTIVATED">UNACTIVATED</option>
+              </select>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void loadInstallations()}
+                disabled={installLoading}
+              >
+                {installLoading ? 'Refreshing...' : 'Refresh'}
+              </button>
+            </div>
+
+            <div className="table-wrap">
+              <table className="responsive-table">
+                <thead>
+                  <tr>
+                    <th>Shop / App</th>
+                    <th>Device / License</th>
+                    <th>Plan</th>
+                    <th>Status</th>
+                    <th>Version</th>
+                    <th>Last Event</th>
+                    <th>Validity</th>
+                    <th>Last Seen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {installations.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} style={{ textAlign: 'center', padding: 32 }}>
+                        <span className="muted">
+                          {installLoading
+                            ? 'Loading client installations...'
+                            : 'No client installations recorded yet.'}
+                        </span>
+                      </td>
+                    </tr>
+                  ) : (
+                    installations.map((inst) => {
+                      const statusUpper = (inst.status || 'UNACTIVATED').toUpperCase();
+                      const badgeClass =
+                        statusUpper === 'ACTIVE'
+                          ? 'badge-active'
+                          : statusUpper === 'EXPIRED'
+                            ? 'badge-expired'
+                            : 'badge-revoked';
+                      const osLabel = formatOsLabel(inst.os);
+                      const daysLeft = formatDaysRemaining(inst.expiry_date);
+                      const online = isRecentlyOnline(inst.last_seen_at);
+                      return (
+                        <tr key={`${inst.app_id}:${inst.device_id}`}>
+                          <td data-label="Shop / App">
+                            <div>
+                              <div className="cell-title">
+                                {inst.shop_name || <span className="muted">Unnamed Shop</span>}
+                              </div>
+                              <div
+                                className="sub-meta mono"
+                                title={`${inst.app_id}${inst.os ? ` • ${inst.os}` : ''}`}
+                              >
+                                {inst.app_id}
+                                {osLabel ? ` • ${osLabel}` : ''}
+                              </div>
+                            </div>
+                          </td>
+                          <td data-label="Device / License" className="nowrap">
+                            <div>
+                              <div className="mono">{inst.device_id}</div>
+                              {inst.license_id && (
+                                <div className="sub-meta mono">{inst.license_id}</div>
+                              )}
+                            </div>
+                          </td>
+                          <td data-label="Plan" className="nowrap">
+                            {inst.plan ? (
+                              <span className="badge badge-plan">{inst.plan}</span>
+                            ) : (
+                              <span className="muted">—</span>
+                            )}
+                          </td>
+                          <td data-label="Status" className="nowrap">
+                            <span className={`badge ${badgeClass}`}>{statusUpper}</span>
+                          </td>
+                          <td data-label="Version" className="mono nowrap">
+                            {inst.app_version ? `v${inst.app_version}` : '—'}
+                          </td>
+                          <td data-label="Last Event" className="nowrap">
+                            <span title={inst.last_event ?? undefined}>
+                              {formatEventLabel(inst.last_event)}
+                            </span>
+                          </td>
+                          <td
+                            data-label="Validity"
+                            title={`Activated: ${inst.activated_at || '—'}\nExpires: ${inst.expiry_date || '—'}`}
+                          >
+                            <div className="expiry-stack">
+                              <span>
+                                {formatShortDate(inst.activated_at)} →{' '}
+                                {formatShortDate(inst.expiry_date)}
+                              </span>
+                              {daysLeft && (
+                                <span className={`days-pill ${daysLeft.cls}`}>
+                                  {daysLeft.label}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td data-label="Last Seen" className="nowrap" title={inst.last_seen_at}>
+                            <span className="live-status">
+                              <span className={online ? 'live-dot' : 'live-dot-muted'} />
+                              {formatRelativeTime(inst.last_seen_at)}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div
+              style={{
+                padding: '10px 16px',
+                borderTop: '1px solid var(--border)',
+                fontSize: '0.8rem',
+                color: 'var(--text-muted)',
+              }}
+            >
+              Showing {installations.length} of {installTotal} installations
+            </div>
+          </section>
+        </>
+      ) : (
+        <>
       <section className="kpi-grid">
         <div className="kpi-card">
           <div className="kpi-label">Total Licenses</div>
@@ -485,7 +812,7 @@ export default function App() {
         </div>
 
         <div className="table-wrap">
-          <table>
+          <table className="responsive-table">
             <thead>
               <tr>
                 <th>License ID</th>
@@ -493,7 +820,7 @@ export default function App() {
                 <th>App</th>
                 <th>Device ID</th>
                 <th>Plan</th>
-                <th>Expires (UTC)</th>
+                <th>Expires</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
@@ -510,20 +837,38 @@ export default function App() {
               ) : (
                 licenses.map((lic) => {
                   const eff = getEffectiveStatus(lic);
+                  const daysLeft = formatDaysRemaining(lic.exp);
                   return (
                     <tr key={lic.lid}>
-                      <td className="mono">{lic.lid}</td>
-                      <td>
-                        <div>{lic.cust}</div>
-                        {lic.email && <div className="muted">{lic.email}</div>}
+                      <td data-label="License ID" className="mono nowrap">
+                        {lic.lid}
                       </td>
-                      <td className="mono">{lic.app}</td>
-                      <td className="mono">{lic.dev}</td>
-                      <td>
+                      <td data-label="Customer">
+                        <div>
+                          <div className="cell-title">{lic.cust}</div>
+                          {lic.email && <div className="sub-meta">{lic.email}</div>}
+                        </div>
+                      </td>
+                      <td data-label="App" className="mono nowrap">
+                        {lic.app}
+                      </td>
+                      <td data-label="Device ID" className="mono nowrap">
+                        {lic.dev}
+                      </td>
+                      <td data-label="Plan" className="nowrap">
                         <span className="badge badge-plan">{lic.plan}</span>
                       </td>
-                      <td className="mono">{lic.exp}</td>
-                      <td>
+                      <td data-label="Expires" className="nowrap" title={lic.exp}>
+                        <div className="expiry-stack">
+                          <span>{formatShortDate(lic.exp)}</span>
+                          {eff !== 'REVOKED' && daysLeft && (
+                            <span className={`days-pill ${daysLeft.cls}`}>
+                              {daysLeft.label}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td data-label="Status" className="nowrap">
                         <span
                           className={`badge ${
                             eff === 'ACTIVE'
@@ -536,7 +881,7 @@ export default function App() {
                           {eff}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Actions">
                         {(() => {
                           const reply = buildClientReply(lic);
                           return (
@@ -649,6 +994,8 @@ export default function App() {
           )}
         </div>
       </section>
+        </>
+      )}
 
       {showIssueModal && client && (
         <IssueLicenseModal

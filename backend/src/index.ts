@@ -23,6 +23,7 @@ import type {
   LicensePayloadObject,
   LicenseRecord,
 } from './types.ts';
+import { handleListInstallations, handleTelemetryHeartbeat } from './telemetry.ts';
 import { handleDownloadUpdate, handleLatestUpdate } from './updates.ts';
 
 function jsonResponse(
@@ -250,9 +251,19 @@ export default {
         return handleDownloadUpdate(request, env, corsHeaders);
       }
 
+      // 6. Public Client Telemetry Heartbeat Endpoint
+      if (request.method === 'POST' && path === '/api/telemetry/heartbeat') {
+        return handleTelemetryHeartbeat(request, env, corsHeaders);
+      }
+
       // --- Protected Admin Routes ---
       if (!isAuthorized(request, env)) {
         return errorResponse('Unauthorized: Invalid or missing ADMIN_TOKEN.', 401, corsHeaders);
+      }
+
+      // 7. Admin Client Installations & Live Status
+      if (request.method === 'GET' && path === '/api/admin/installations') {
+        return handleListInstallations(request, env, corsHeaders);
       }
 
       // 4. Auth Check

@@ -52,6 +52,23 @@ export interface LicenseEventRecord {
   created_at: string;
 }
 
+export interface ClientInstallationRecord {
+  id: number;
+  app_id: string;
+  device_id: string;
+  shop_name: string | null;
+  app_version: string | null;
+  license_id: string | null;
+  plan: string | null;
+  status: string | null;
+  activated_at: string | null;
+  expiry_date: string | null;
+  last_event: string | null;
+  os: string | null;
+  last_seen_at: string;
+  created_at: string;
+}
+
 export interface Env {
   DB: D1Database;
   ED25519_PRIVATE_KEY: string;

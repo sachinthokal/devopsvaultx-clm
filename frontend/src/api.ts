@@ -1,5 +1,6 @@
 import type {
   DashboardStats,
+  InstallationsResponse,
   LicenseBundle,
   LicenseEventRecord,
   LicensePlan,
@@ -201,5 +202,22 @@ export class ApiClient {
       },
       false,
     );
+  }
+
+  listInstallations(params: {
+    appId?: string;
+    status?: string;
+    q?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<InstallationsResponse> {
+    const qs = new URLSearchParams();
+    if (params.appId) qs.set('appId', params.appId);
+    if (params.status) qs.set('status', params.status);
+    if (params.q) qs.set('q', params.q);
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.offset) qs.set('offset', String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return this.request(`/api/admin/installations${suffix}`);
   }
 }
