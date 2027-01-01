@@ -84,29 +84,24 @@ function randomSuffix(length = 4): string {
 }
 
 async function generateNextLicenseId(db: D1Database, year: number): Promise<string> {
-  const newPrefix = `DVX-ONE-CODE-LIC-${year}-`;
-  const legacyPrefix = `LIC-${year}-`;
+  const prefix = `DVX-ONE-CODE-LIC-${year}-`;
   const row = await db
     .prepare(
-      `SELECT lid FROM licenses WHERE lid LIKE ? OR lid LIKE ? ORDER BY id DESC LIMIT 1`,
+      `SELECT lid FROM licenses WHERE lid LIKE ? ORDER BY id DESC LIMIT 1`,
     )
-    .bind(`${newPrefix}%`, `${legacyPrefix}%`)
+    .bind(`${prefix}%`)
     .first<{ lid: string }>();
 
   let nextNum = 1;
-  if (row?.lid) {
-    const rest = row.lid.startsWith(newPrefix)
-      ? row.lid.slice(newPrefix.length)
-      : row.lid.startsWith(legacyPrefix)
-        ? row.lid.slice(legacyPrefix.length)
-        : '';
+  if (row?.lid && row.lid.startsWith(prefix)) {
+    const rest = row.lid.slice(prefix.length);
     const numPart = rest.split('-')[0] ?? '';
     const parsed = Number.parseInt(numPart, 10);
     if (Number.isFinite(parsed) && parsed >= 1) {
       nextNum = parsed + 1;
     }
   }
-  return `${newPrefix}${String(nextNum).padStart(4, '0')}-${randomSuffix(4)}`;
+  return `${prefix}${String(nextNum).padStart(4, '0')}-${randomSuffix(4)}`;
 }
 
 async function recordEvent(
@@ -182,6 +177,14 @@ export default {
         if (!lid || !rawDev || rawDev === 'AUTO_BIND' || rawDev === '*') {
           return errorResponse(
             'Both licenseId and a valid deviceId are required.',
+            400,
+            corsHeaders,
+          );
+        }
+
+        if (!LICENSE_ID_REGEX.test(lid)) {
+          return errorResponse(
+            'Invalid DVX-ONE-CODE format. Only DVX-ONE-CODE-LIC-YYYY-NNNN-XXXX keys are supported.',
             400,
             corsHeaders,
           );
@@ -467,7 +470,7 @@ export default {
         const customLid = body.lid?.trim().toUpperCase();
         if (customLid && !LICENSE_ID_REGEX.test(customLid)) {
           return errorResponse(
-            'Invalid License ID format. Expected LIC-YYYY-NNNN (e.g. LIC-2027-0001).',
+            'Invalid DVX-ONE-CODE format. Expected DVX-ONE-CODE-LIC-YYYY-NNNN (e.g. DVX-ONE-CODE-LIC-2027-0001-XXXX).',
             400,
             corsHeaders,
           );

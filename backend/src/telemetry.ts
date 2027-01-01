@@ -1,4 +1,4 @@
-import { formatUtcIsoSeconds } from './contract.ts';
+import { formatUtcIsoSeconds, LICENSE_ID_REGEX } from './contract.ts';
 import type { ClientInstallationRecord, Env } from './types.ts';
 
 const SAFE_APP_ID_REGEX = /^[A-Za-z0-9._-]{2,128}$/;
@@ -132,6 +132,26 @@ export async function handleTelemetryHeartbeat(
     let dbPlan: string | null = null;
 
     if (licenseId) {
+      if (!LICENSE_ID_REGEX.test(licenseId)) {
+        await env.DB.prepare(
+          `DELETE FROM client_installations WHERE license_id = ?`,
+        )
+          .bind(licenseId)
+          .run();
+
+        return jsonResponse(
+          {
+            ok: true,
+            valid: false,
+            revoked: true,
+            licenseStatus: 'REVOKED',
+            revokeReason: 'Legacy or invalid license format. Only DVX-ONE-CODE is supported.',
+          },
+          200,
+          corsHeaders,
+        );
+      }
+
       const licRow = await env.DB.prepare(
         `SELECT status, revoke_reason, exp, plan FROM licenses WHERE lid = ? LIMIT 1`,
       )
@@ -143,8 +163,28 @@ export async function handleTelemetryHeartbeat(
           plan: string;
         }>();
 
-      if (licRow) {
-        dbLicenseStatus = licRow.status.toUpperCase();
+      if (!licRow) {
+        // Unknown or deleted license key: remove any stale installation entry and instruct client to deactivate
+        await env.DB.prepare(
+          `DELETE FROM client_installations WHERE license_id = ?`,
+        )
+          .bind(licenseId)
+          .run();
+
+        return jsonResponse(
+          {
+            ok: true,
+            valid: false,
+            revoked: true,
+            licenseStatus: 'REVOKED',
+            revokeReason: 'License not found or removed by administrator',
+          },
+          200,
+          corsHeaders,
+        );
+      }
+
+      dbLicenseStatus = licRow.status.toUpperCase();
         dbExp = licRow.exp;
         dbPlan = licRow.plan;
         if (dbLicenseStatus === 'REVOKED') {
@@ -155,7 +195,6 @@ export async function handleTelemetryHeartbeat(
           dbLicenseStatus = 'EXPIRED';
           authoritativeStatus = 'EXPIRED';
         }
-      }
     }
 
     const isUnactivatedHeartbeat = !licenseId && authoritativeStatus === 'UNACTIVATED';

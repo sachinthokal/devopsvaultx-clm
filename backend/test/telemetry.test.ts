@@ -5,7 +5,10 @@ import worker from '../src/index.ts';
 import type { ClientInstallationRecord, Env } from '../src/types.ts';
 
 function createTelemetryDb(
-  licensesMap: Record<string, { status: string; revoke_reason: string | null }> = {},
+  licensesMap: Record<
+    string,
+    { status: string; revoke_reason: string | null; exp?: string; plan?: string }
+  > = {},
 ) {
   const rows = new Map<string, ClientInstallationRecord>();
   let nextId = 1;
@@ -97,6 +100,15 @@ function createTelemetryDb(
                 }
                 return { success: true };
               }
+              if (sql.startsWith('DELETE FROM client_installations WHERE license_id = ?')) {
+                const [licenseId] = args as [string];
+                for (const [k, v] of rows.entries()) {
+                  if (v.license_id === licenseId) {
+                    rows.delete(k);
+                  }
+                }
+                return { success: true };
+              }
               if (sql.startsWith('DELETE FROM client_installations')) {
                 const [deviceId, appId] = args as [string, string];
                 for (const [k, v] of rows.entries()) {
@@ -184,7 +196,10 @@ function createTelemetryDb(
 }
 
 function createEnv(
-  licensesMap: Record<string, { status: string; revoke_reason: string | null }> = {},
+  licensesMap: Record<
+    string,
+    { status: string; revoke_reason: string | null; exp?: string; plan?: string }
+  > = {},
 ): Env {
   const { privateKey } = generateKeyPairSync('ed25519');
   const pkcs8B64 = Buffer.from(
@@ -201,7 +216,14 @@ function createEnv(
 }
 
 test('POST /api/telemetry/heartbeat validates input and upserts without auth, then GET /api/admin/installations lists & filters', async () => {
-  const env = createEnv();
+  const env = createEnv({
+    'DVX-ONE-CODE-LIC-2026-0001-A1B2': {
+      status: 'ACTIVE',
+      revoke_reason: null,
+      exp: '2028-01-01T04:00:00Z',
+      plan: 'ANNUAL_1Y',
+    },
+  });
 
   // 1. Invalid payload -> 400
   const badRes = await worker.fetch(
@@ -224,7 +246,7 @@ test('POST /api/telemetry/heartbeat validates input and upserts without auth, th
         appVersion: '1.0.0',
         deviceId: 'DVXCLM-A1B-2C3D',
         shopName: 'Om Sai Mens Wear',
-        licenseId: 'LIC-2026-0001',
+        licenseId: 'DVX-ONE-CODE-LIC-2026-0001-A1B2',
         plan: 'ANNUAL_1Y',
         status: 'ACTIVE',
         activatedAt: '2027-01-01T04:00:00Z',
@@ -332,7 +354,14 @@ test('POST /api/telemetry/heartbeat validates input and upserts without auth, th
 });
 
 test('Telemetry deduplicates UNACTIVATED default-appId rows when device activates with custom appId', async () => {
-  const env = createEnv();
+  const env = createEnv({
+    'DVX-ONE-CODE-LIC-2027-0001-C3D4': {
+      status: 'ACTIVE',
+      revoke_reason: null,
+      exp: '2027-01-15T00:00:00Z',
+      plan: 'TRIAL_14D',
+    },
+  });
 
   // 1. Pre-activation heartbeat with default appId
   const preRes = await worker.fetch(
@@ -362,7 +391,7 @@ test('Telemetry deduplicates UNACTIVATED default-appId rows when device activate
         appVersion: '1.0.7',
         deviceId: 'DVXCLM-C79-E234',
         shopName: 'Swami',
-        licenseId: 'LIC-2027-0001',
+        licenseId: 'DVX-ONE-CODE-LIC-2027-0001-C3D4',
         plan: 'TRIAL_14D',
         status: 'ACTIVE',
         activatedAt: '2027-01-01T00:00:00Z',
@@ -410,7 +439,7 @@ test('Telemetry deduplicates UNACTIVATED default-appId rows when device activate
 
 test('POST /api/telemetry/heartbeat reports REVOKED status and prevents client from overwriting REVOKED', async () => {
   const env = createEnv({
-    'LIC-2027-0001': { status: 'REVOKED', revoke_reason: 'Payment overdue' },
+    'DVX-ONE-CODE-LIC-2027-0001-C3D4': { status: 'REVOKED', revoke_reason: 'Payment overdue' },
   });
 
   const hbRes = await worker.fetch(
@@ -422,7 +451,7 @@ test('POST /api/telemetry/heartbeat reports REVOKED status and prevents client f
         appVersion: '1.0.7',
         deviceId: 'DVXCLM-C79-E234',
         shopName: 'Swami',
-        licenseId: 'LIC-2027-0001',
+        licenseId: 'DVX-ONE-CODE-LIC-2027-0001-C3D4',
         plan: 'TRIAL_14D',
         status: 'ACTIVE',
         event: 'APP_HEARTBEAT',
@@ -452,4 +481,77 @@ test('POST /api/telemetry/heartbeat reports REVOKED status and prevents client f
   };
   assert.equal(body.items.length, 1);
   assert.equal(body.items[0]?.status, 'REVOKED');
+});
+
+test('POST /api/telemetry/heartbeat rejects unknown or removed licenseId as REVOKED without creating installation row', async () => {
+  const env = createEnv();
+
+  const hbRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/telemetry/heartbeat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        appId: 'swamiksha-home-st',
+        appVersion: '1.1.0',
+        deviceId: 'DVXCLM-A67-EB27',
+        shopName: 'Swamiksha Home',
+        licenseId: 'DVX-ONE-CODE-LIC-2026-0001-A1B2',
+        plan: 'TRIAL_14D',
+        status: 'ACTIVE',
+        event: 'APP_HEARTBEAT',
+      }),
+    }),
+    env,
+  );
+  assert.equal(hbRes.status, 200);
+  assert.deepEqual(await hbRes.json(), {
+    ok: true,
+    valid: false,
+    revoked: true,
+    licenseStatus: 'REVOKED',
+    revokeReason: 'License not found or removed by administrator',
+  });
+
+  const listRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/admin/installations', {
+      headers: { Authorization: `Bearer ${env.ADMIN_TOKEN}` },
+    }),
+    env,
+  );
+  assert.equal(listRes.status, 200);
+  const body = (await listRes.json()) as {
+    items: ClientInstallationRecord[];
+    total: number;
+  };
+  assert.equal(body.items.length, 0);
+});
+
+test('POST /api/telemetry/heartbeat strictly rejects legacy non-DVX-ONE-CODE licenseId', async () => {
+  const env = createEnv();
+
+  const hbRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/telemetry/heartbeat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        appId: 'swamiksha-home-st',
+        appVersion: '1.1.0',
+        deviceId: 'DVXCLM-A67-EB27',
+        shopName: 'Swamiksha Home',
+        licenseId: 'LIC-2026-0001',
+        plan: 'TRIAL_14D',
+        status: 'ACTIVE',
+        event: 'APP_HEARTBEAT',
+      }),
+    }),
+    env,
+  );
+  assert.equal(hbRes.status, 200);
+  assert.deepEqual(await hbRes.json(), {
+    ok: true,
+    valid: false,
+    revoked: true,
+    licenseStatus: 'REVOKED',
+    revokeReason: 'Legacy or invalid license format. Only DVX-ONE-CODE is supported.',
+  });
 });
