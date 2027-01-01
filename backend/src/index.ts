@@ -1,12 +1,10 @@
 import {
   APP_ID_REGEX,
   buildCombinedBundle,
-  computeExpiryDate,
+  computeExpiryDateFromDays,
   formatUtcIsoSeconds,
-  isValidPlan,
   LICENSE_ID_REGEX,
   normalizeAndValidateDeviceId,
-  PLAN_DAYS,
   serializeLicensePayload,
   SUPPORTED_PLANS,
 } from './contract.ts';
@@ -17,6 +15,13 @@ import {
   signPayload,
   verifyPayloadSignature,
 } from './crypto.ts';
+import {
+  handleCreatePlan,
+  handleDeletePlan,
+  handleListPlans,
+  handleUpdatePlan,
+  resolvePlanDays,
+} from './plans.ts';
 import type {
   Env,
   LicenseEventRecord,
@@ -256,9 +261,29 @@ export default {
         return handleTelemetryHeartbeat(request, env, corsHeaders);
       }
 
+      // 7. Public Active Plans List
+      if (request.method === 'GET' && path === '/api/plans') {
+        return handleListPlans(env, corsHeaders);
+      }
+
       // --- Protected Admin Routes ---
       if (!isAuthorized(request, env)) {
         return errorResponse('Unauthorized: Invalid or missing ADMIN_TOKEN.', 401, corsHeaders);
+      }
+
+      // Admin Plan CRUD
+      if (request.method === 'POST' && path === '/api/plans') {
+        return handleCreatePlan(request, env, corsHeaders);
+      }
+      const planMatch = /^\/api\/plans\/([^/]+)$/.exec(path);
+      if (planMatch) {
+        const planId = decodeURIComponent(planMatch[1]!).toUpperCase();
+        if (request.method === 'PUT' || request.method === 'PATCH') {
+          return handleUpdatePlan(planId, request, env, corsHeaders);
+        }
+        if (request.method === 'DELETE') {
+          return handleDeletePlan(planId, env, corsHeaders);
+        }
       }
 
       // 7. Admin Client Installations & Live Status
@@ -427,10 +452,11 @@ export default {
           return errorResponse(devCheck.error, 400, corsHeaders);
         }
 
-        const plan = (body.plan ?? '').trim();
-        if (!isValidPlan(plan)) {
+        const plan = (body.plan ?? '').trim().toUpperCase();
+        const planDays = await resolvePlanDays(env.DB, plan);
+        if (!planDays) {
           return errorResponse(
-            `Invalid plan "${plan}". Supported plans: ${SUPPORTED_PLANS.join(', ')}.`,
+            `Invalid or inactive plan "${plan}".`,
             400,
             corsHeaders,
           );
@@ -447,7 +473,7 @@ export default {
 
         const now = new Date();
         const iat = formatUtcIsoSeconds(now);
-        const exp = formatUtcIsoSeconds(computeExpiryDate(now, plan));
+        const exp = formatUtcIsoSeconds(computeExpiryDateFromDays(now, planDays));
 
         const customLid = body.lid?.trim().toUpperCase();
         if (customLid && !LICENSE_ID_REGEX.test(customLid)) {
@@ -601,10 +627,11 @@ export default {
             return errorResponse('Invalid JSON request body.', 400, corsHeaders);
           }
 
-          const plan = (body.plan ?? existing.plan).trim();
-          if (!isValidPlan(plan)) {
+          const plan = (body.plan ?? existing.plan).trim().toUpperCase();
+          const planDays = await resolvePlanDays(env.DB, plan);
+          if (!planDays) {
             return errorResponse(
-              `Invalid plan "${plan}". Supported plans: ${SUPPORTED_PLANS.join(', ')}.`,
+              `Invalid or inactive plan "${plan}".`,
               400,
               corsHeaders,
             );
@@ -639,7 +666,7 @@ export default {
             extendFromCurrent && existingExpDate.getTime() > now.getTime()
               ? existingExpDate
               : now;
-          const exp = formatUtcIsoSeconds(computeExpiryDate(baseDate, plan));
+          const exp = formatUtcIsoSeconds(computeExpiryDateFromDays(baseDate, planDays));
 
           const payloadObj: LicensePayloadObject = {
             lid: existing.lid,
@@ -669,7 +696,7 @@ export default {
             'RENEWED',
             {
               plan,
-              daysAdded: PLAN_DAYS[plan],
+              daysAdded: planDays,
               dev,
               previousExp: existing.exp,
               newExp: exp,

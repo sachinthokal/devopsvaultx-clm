@@ -1,12 +1,24 @@
-export type LicensePlan =
-  | 'TRIAL_14D'
-  | 'SHORT_30D'
-  | 'ANNUAL_1Y'
-  | 'BIENNIAL_2Y'
-  | 'LONG_3Y';
+export type LicensePlan = string;
+
+export type PlanAccentColor = 'indigo' | 'emerald' | 'amber' | 'cyan' | 'rose';
+
+export interface PlanRecord {
+  id: number;
+  plan_id: string;
+  label: string;
+  days: number;
+  price_inr: number;
+  discount_percent: number;
+  offer_tag: string | null;
+  accent_color: PlanAccentColor;
+  note: string | null;
+  is_popular: number;
+  is_active: number;
+  sort_order: number;
+}
 
 export const PLAN_META: Record<
-  LicensePlan,
+  string,
   { label: string; days: number; badge: string; priceInr: string; note: string }
 > = {
   TRIAL_14D: {
@@ -46,7 +58,7 @@ export const PLAN_META: Record<
   },
 };
 
-export const PLANS = Object.keys(PLAN_META) as LicensePlan[];
+export const PLANS = Object.keys(PLAN_META);
 
 export const DEVICE_ID_REGEX = /^DVXCLM-[A-Z0-9]{3}-[A-Z0-9]{4}$/;
 

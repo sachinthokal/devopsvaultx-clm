@@ -17,8 +17,38 @@ import {
   type LicenseEventRecord,
   type LicensePlan,
   type LicenseRecord,
+  type PlanAccentColor,
+  type PlanRecord,
   type VerifyResponse,
 } from './types';
+
+function buildFallbackPlans(): PlanRecord[] {
+  const accents: Record<string, PlanAccentColor> = {
+    TRIAL_14D: 'cyan',
+    SHORT_30D: 'emerald',
+    ANNUAL_1Y: 'indigo',
+    BIENNIAL_2Y: 'amber',
+    LONG_3Y: 'rose',
+  };
+  return PLANS.map((p, idx) => ({
+    id: idx + 1,
+    plan_id: p,
+    label: PLAN_META[p]?.label ?? p,
+    days: PLAN_META[p]?.days ?? 365,
+    price_inr: Number((PLAN_META[p]?.priceInr ?? '0').replace(/[^0-9]/g, '')) || 0,
+    discount_percent: 0,
+    offer_tag: p === 'ANNUAL_1Y' ? 'POPULAR' : null,
+    accent_color: accents[p] ?? 'indigo',
+    note: PLAN_META[p]?.note ?? '',
+    is_popular: p === 'ANNUAL_1Y' ? 1 : 0,
+    is_active: 1,
+    sort_order: (idx + 1) * 10,
+  }));
+}
+
+function formatInr(amount: number): string {
+  return `₹${amount.toLocaleString('en-IN')}`;
+}
 
 function formatRelativeTime(isoStr: string): string {
   const ms = Date.parse(isoStr);
@@ -224,6 +254,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'licenses' | 'installations'>('licenses');
 
   // Dashboard state
+  const [plans, setPlans] = useState<PlanRecord[]>(buildFallbackPlans);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [licenses, setLicenses] = useState<LicenseRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -350,6 +381,24 @@ export default function App() {
     }, 300);
     return () => clearTimeout(timer);
   }, [installSearch]);
+
+  const loadPlans = useCallback(async () => {
+    if (!client) return;
+    try {
+      const res = await client.listPlans();
+      if (Array.isArray(res.items) && res.items.length > 0) {
+        setPlans(res.items);
+      }
+    } catch {
+      // Keep fallback plans if endpoint unavailable
+    }
+  }, [client]);
+
+  useEffect(() => {
+    if (client) {
+      void loadPlans();
+    }
+  }, [client, loadPlans]);
 
   const loadInstallations = useCallback(async () => {
     if (!client) return;
@@ -881,9 +930,9 @@ export default function App() {
             }}
           >
             <option value="">All Plans</option>
-            {PLANS.map((p) => (
-              <option key={p} value={p}>
-                {p} ({PLAN_META[p].days}d)
+            {plans.map((p) => (
+              <option key={p.plan_id} value={p.plan_id}>
+                {p.plan_id} ({p.days}d)
               </option>
             ))}
           </select>
@@ -1004,6 +1053,7 @@ export default function App() {
       {showIssueModal && client && (
         <IssueLicenseModal
           client={client}
+          plans={plans}
           initialPlan={issueInitialPlan}
           onClose={() => setShowIssueModal(false)}
           onIssued={(created) => {
@@ -1014,9 +1064,14 @@ export default function App() {
         />
       )}
 
-      {showPlansModal && (
+      {showPlansModal && client && (
         <PlansModal
+          client={client}
+          plans={plans}
           onClose={() => setShowPlansModal(false)}
+          onPlansChanged={() => {
+            void loadPlans();
+          }}
           onSelectPlan={(selectedPlan) => {
             setShowPlansModal(false);
             setIssueInitialPlan(selectedPlan);
@@ -1028,6 +1083,7 @@ export default function App() {
       {renewTarget && client && (
         <RenewLicenseModal
           client={client}
+          plans={plans}
           license={renewTarget}
           onClose={() => setRenewTarget(null)}
           onRenewed={(updated) => {
@@ -1162,11 +1218,13 @@ export default function App() {
 
 function IssueLicenseModal({
   client,
+  plans,
   initialPlan = 'ANNUAL_1Y',
   onClose,
   onIssued,
 }: {
   client: ApiClient;
+  plans: PlanRecord[];
   initialPlan?: LicensePlan;
   onClose: () => void;
   onIssued: (lic: LicenseRecord) => void;
@@ -1250,9 +1308,9 @@ function IssueLicenseModal({
                 value={plan}
                 onChange={(e) => setPlan(e.target.value as LicensePlan)}
               >
-                {PLANS.map((p) => (
-                  <option key={p} value={p}>
-                    {p} — {PLAN_META[p].label}
+                {plans.map((p) => (
+                  <option key={p.plan_id} value={p.plan_id}>
+                    {p.plan_id} — {p.label} ({p.days}d)
                   </option>
                 ))}
               </select>
@@ -1341,11 +1399,13 @@ function IssueLicenseModal({
 
 function RenewLicenseModal({
   client,
+  plans,
   license,
   onClose,
   onRenewed,
 }: {
   client: ApiClient;
+  plans: PlanRecord[];
   license: LicenseRecord;
   onClose: () => void;
   onRenewed: (lic: LicenseRecord) => void;
@@ -1396,9 +1456,9 @@ function RenewLicenseModal({
               value={plan}
               onChange={(e) => setPlan(e.target.value as LicensePlan)}
             >
-              {PLANS.map((p) => (
-                <option key={p} value={p}>
-                  {p} — {PLAN_META[p].label}
+              {plans.map((p) => (
+                <option key={p.plan_id} value={p.plan_id}>
+                  {p.plan_id} — {p.label} ({p.days}d)
                 </option>
               ))}
             </select>
@@ -2055,66 +2115,446 @@ function ConfirmActionModal({
 }
 
 function PlansModal({
+  client,
+  plans,
   onClose,
+  onPlansChanged,
   onSelectPlan,
 }: {
+  client: ApiClient;
+  plans: PlanRecord[];
   onClose: () => void;
+  onPlansChanged: () => void;
   onSelectPlan: (plan: LicensePlan) => void;
 }) {
+  const [editingPlan, setEditingPlan] = useState<PlanRecord | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+
+  const [planId, setPlanId] = useState('');
+  const [label, setLabel] = useState('');
+  const [days, setDays] = useState('365');
+  const [priceInr, setPriceInr] = useState('10000');
+  const [discountPercent, setDiscountPercent] = useState('0');
+  const [offerTag, setOfferTag] = useState('');
+  const [accentColor, setAccentColor] = useState<PlanAccentColor>('indigo');
+  const [note, setNote] = useState('');
+  const [isPopular, setIsPopular] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const openCreate = () => {
+    setEditingPlan(null);
+    setIsCreating(true);
+    setPlanId('');
+    setLabel('');
+    setDays('365');
+    setPriceInr('10000');
+    setDiscountPercent('0');
+    setOfferTag('NEW PLAN');
+    setAccentColor('indigo');
+    setNote('');
+    setIsPopular(false);
+    setFormError(null);
+  };
+
+  const openEdit = (p: PlanRecord) => {
+    setIsCreating(false);
+    setEditingPlan(p);
+    setPlanId(p.plan_id);
+    setLabel(p.label);
+    setDays(String(p.days));
+    setPriceInr(String(p.price_inr));
+    setDiscountPercent(String(p.discount_percent));
+    setOfferTag(p.offer_tag ?? '');
+    setAccentColor(p.accent_color || 'indigo');
+    setNote(p.note ?? '');
+    setIsPopular(Boolean(p.is_popular));
+    setFormError(null);
+  };
+
+  const applyPreset = (
+    preset: 'new_plan' | 'launch_app' | 'new_offer' | 'festival_offer',
+  ) => {
+    if (preset === 'new_plan') {
+      if (isCreating) setPlanId('PRO_6M');
+      setLabel('6 Months Pro');
+      setDays('180');
+      setPriceInr('6000');
+      setDiscountPercent('0');
+      setOfferTag('NEW PLAN');
+      setAccentColor('cyan');
+      setNote('Half-yearly business plan');
+      setIsPopular(false);
+    } else if (preset === 'launch_app') {
+      if (isCreating) setPlanId('LAUNCH_1Y');
+      setLabel('Launch Special 1Y');
+      setDays('365');
+      setPriceInr('10000');
+      setDiscountPercent('30');
+      setOfferTag('LAUNCH APP');
+      setAccentColor('emerald');
+      setNote('Early-bird new app launch offer');
+      setIsPopular(true);
+    } else if (preset === 'new_offer') {
+      if (isCreating) setPlanId('SALE_1Y');
+      setLabel('Flash Sale 1Y');
+      setDays('365');
+      setPriceInr('10000');
+      setDiscountPercent('20');
+      setOfferTag('LIMITED OFFER');
+      setAccentColor('rose');
+      setNote('Limited-time promotional discount');
+      setIsPopular(true);
+    } else if (preset === 'festival_offer') {
+      if (isCreating) setPlanId('FESTIVAL_1Y');
+      setLabel('Festival Special');
+      setDays('365');
+      setPriceInr('10000');
+      setDiscountPercent('25');
+      setOfferTag('FESTIVAL OFFER');
+      setAccentColor('amber');
+      setNote('Special festive season pricing');
+      setIsPopular(true);
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setSaving(true);
+    try {
+      const payload = {
+        label: label.trim(),
+        days: Number.parseInt(days, 10),
+        priceInr: Number.parseInt(priceInr, 10),
+        discountPercent: Number.parseInt(discountPercent || '0', 10),
+        offerTag: offerTag.trim() || null,
+        accentColor,
+        note: note.trim() || null,
+        isPopular,
+      };
+      if (isCreating) {
+        await client.createPlan({
+          planId: planId.trim().toUpperCase(),
+          ...payload,
+        });
+      } else if (editingPlan) {
+        await client.updatePlan(editingPlan.plan_id, payload);
+      }
+      setIsCreating(false);
+      setEditingPlan(null);
+      onPlansChanged();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Failed to save plan');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!editingPlan) return;
+    setFormError(null);
+    setSaving(true);
+    try {
+      await client.deletePlan(editingPlan.plan_id);
+      setEditingPlan(null);
+      onPlansChanged();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Failed to delete plan');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const showForm = isCreating || editingPlan !== null;
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal modal-lg" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>DVX-CLM License Plans & Pricing</h2>
-          <button type="button" className="btn btn-sm" onClick={onClose}>
-            Close
-          </button>
+          <h2>
+            {showForm
+              ? isCreating
+                ? 'Create New Plan / Offer'
+                : `Edit ${editingPlan?.plan_id}`
+              : 'DVX-CLM License Plans & Offers'}
+          </h2>
+          <div className="actions-row">
+            {!showForm ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={openCreate}
+              >
+                + New Plan / Offer
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setIsCreating(false);
+                  setEditingPlan(null);
+                }}
+              >
+                Back to Plans
+              </button>
+            )}
+            <button type="button" className="btn btn-sm" onClick={onClose}>
+              Close
+            </button>
+          </div>
         </div>
 
-        <div className="plans-grid">
-          {PLANS.map((p) => {
-            const meta = PLAN_META[p];
-            const isPopular = p === 'ANNUAL_1Y';
-            return (
-              <div
-                key={p}
-                className={`plan-card plan-${p}${isPopular ? ' popular' : ''}`}
-              >
-                <div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                    }}
-                  >
-                    <span className="badge badge-plan">{p}</span>
-                    {isPopular && (
-                      <span className="badge badge-active">POPULAR</span>
-                    )}
-                  </div>
-                  <h3 style={{ margin: '10px 0 2px', fontSize: '1.05rem' }}>
-                    {meta.label}
-                  </h3>
-                  <div className="plan-price">{meta.priceInr}</div>
-                  <p className="muted" style={{ margin: 0 }}>
-                    {meta.days} Days • {meta.note}
-                  </p>
-                </div>
+        {showForm ? (
+          <form onSubmit={handleSave}>
+            {formError && <div className="alert alert-error">{formError}</div>}
 
+            <div className="preset-chips">
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() => applyPreset('new_plan')}
+              >
+                + New Plan
+              </button>
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() => applyPreset('launch_app')}
+              >
+                + New Launch App
+              </button>
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() => applyPreset('new_offer')}
+              >
+                + New Offer (Sale)
+              </button>
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() => applyPreset('festival_offer')}
+              >
+                + Festival Offer
+              </button>
+            </div>
+
+            <div className="grid-2">
+              <div className="field">
+                <label>Plan ID (A-Z, 0-9, _) *</label>
+                <input
+                  className="input mono"
+                  required
+                  disabled={!isCreating}
+                  placeholder="FESTIVAL_DIWALI"
+                  value={planId}
+                  onChange={(e) => setPlanId(e.target.value.toUpperCase())}
+                />
+              </div>
+              <div className="field">
+                <label>Display Label *</label>
+                <input
+                  className="input"
+                  required
+                  placeholder="Diwali Special 1Y"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="grid-2">
+              <div className="field">
+                <label>Validity Days *</label>
+                <input
+                  className="input mono"
+                  type="number"
+                  min={1}
+                  max={36500}
+                  required
+                  value={days}
+                  onChange={(e) => setDays(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>Base Price (₹ INR) *</label>
+                <input
+                  className="input mono"
+                  type="number"
+                  min={0}
+                  required
+                  value={priceInr}
+                  onChange={(e) => setPriceInr(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="grid-2">
+              <div className="field">
+                <label>Discount (% Off, 0–95)</label>
+                <input
+                  className="input mono"
+                  type="number"
+                  min={0}
+                  max={95}
+                  value={discountPercent}
+                  onChange={(e) => setDiscountPercent(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>Offer / Highlight Tag (optional)</label>
+                <input
+                  className="input"
+                  placeholder="FESTIVAL OFFER / LAUNCH APP / POPULAR"
+                  value={offerTag}
+                  onChange={(e) => setOfferTag(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="grid-2">
+              <div className="field">
+                <label>Card Gradient Color</label>
+                <select
+                  className="select"
+                  value={accentColor}
+                  onChange={(e) =>
+                    setAccentColor(e.target.value as PlanAccentColor)
+                  }
+                >
+                  <option value="indigo">Indigo Glow</option>
+                  <option value="emerald">Emerald Green</option>
+                  <option value="cyan">Cyan Blue</option>
+                  <option value="amber">Amber Gold (Festival)</option>
+                  <option value="rose">Rose Red (Sale)</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Description / Note</label>
+                <input
+                  className="input"
+                  placeholder="Short plan description"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={isPopular}
+                onChange={(e) => setIsPopular(e.target.checked)}
+              />
+              Highlight card with focused glow border
+            </label>
+
+            <div
+              className="actions-row"
+              style={{ justifyContent: 'space-between', marginTop: 8 }}
+            >
+              <div>
+                {editingPlan && (
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    disabled={saving}
+                    onClick={() => void handleDelete()}
+                  >
+                    Delete Plan
+                  </button>
+                )}
+              </div>
+              <div className="actions-row">
                 <button
                   type="button"
-                  className={`btn btn-sm ${isPopular ? 'btn-primary' : ''}`}
-                  style={{ width: '100%', textTransform: 'uppercase' }}
-                  onClick={() => onSelectPlan(p)}
+                  className="btn"
+                  onClick={() => {
+                    setIsCreating(false);
+                    setEditingPlan(null);
+                  }}
                 >
-                  Issue This Plan
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={saving}>
+                  {saving ? 'Saving...' : 'Save Plan'}
                 </button>
               </div>
-            );
-          })}
-        </div>
+            </div>
+          </form>
+        ) : (
+          <div className="plans-grid">
+            {plans.map((p) => {
+              const hasDiscount = p.discount_percent > 0;
+              const finalPrice = hasDiscount
+                ? Math.round(p.price_inr * (1 - p.discount_percent / 100))
+                : p.price_inr;
+              const isHighlighted = Boolean(p.is_popular) || hasDiscount;
+              return (
+                <div
+                  key={p.plan_id}
+                  className={`plan-card plan-accent-${p.accent_color || 'indigo'}${isHighlighted ? ' popular' : ''}`}
+                >
+                  <div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span className="badge badge-plan">{p.plan_id}</span>
+                      <div className="actions-row" style={{ gap: 4 }}>
+                        {p.offer_tag && (
+                          <span className="offer-badge">{p.offer_tag}</span>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={() => openEdit(p)}
+                        >
+                          Edit
+                        </button>
+                      </div>
+                    </div>
+                    <h3 style={{ margin: '12px 0 2px', fontSize: '1.05rem' }}>
+                      {p.label}
+                    </h3>
+                    <div className="plan-price-row">
+                      <span className="plan-price">{formatInr(finalPrice)}</span>
+                      {hasDiscount && (
+                        <>
+                          <span className="plan-price-old">
+                            {formatInr(p.price_inr)}
+                          </span>
+                          <span className="plan-discount-pill">
+                            {p.discount_percent}% OFF
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <p className="muted" style={{ margin: 0 }}>
+                      {p.days} Days{p.note ? ` • ${p.note}` : ''}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${isHighlighted ? 'btn-primary' : ''}`}
+                    style={{ width: '100%', textTransform: 'uppercase' }}
+                    onClick={() => onSelectPlan(p.plan_id)}
+                  >
+                    Issue This Plan
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

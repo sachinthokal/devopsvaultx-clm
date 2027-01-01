@@ -5,6 +5,8 @@ import type {
   LicenseEventRecord,
   LicensePlan,
   LicenseRecord,
+  PlanAccentColor,
+  PlanRecord,
   VerifyResponse,
 } from './types';
 
@@ -219,5 +221,53 @@ export class ApiClient {
     if (params.offset) qs.set('offset', String(params.offset));
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return this.request(`/api/admin/installations${suffix}`);
+  }
+
+  listPlans(): Promise<{ items: PlanRecord[] }> {
+    return this.request('/api/plans', {}, false);
+  }
+
+  createPlan(body: {
+    planId: string;
+    label: string;
+    days: number;
+    priceInr: number;
+    discountPercent?: number;
+    offerTag?: string | null;
+    accentColor?: PlanAccentColor;
+    note?: string | null;
+    isPopular?: boolean;
+    sortOrder?: number;
+  }): Promise<{ plan: PlanRecord }> {
+    return this.request('/api/plans', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  updatePlan(
+    planId: string,
+    body: {
+      label?: string;
+      days?: number;
+      priceInr?: number;
+      discountPercent?: number;
+      offerTag?: string | null;
+      accentColor?: PlanAccentColor;
+      note?: string | null;
+      isPopular?: boolean;
+      sortOrder?: number;
+    },
+  ): Promise<{ plan: PlanRecord }> {
+    return this.request(`/api/plans/${encodeURIComponent(planId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  }
+
+  deletePlan(planId: string): Promise<{ deleted: boolean; planId: string }> {
+    return this.request(`/api/plans/${encodeURIComponent(planId)}`, {
+      method: 'DELETE',
+    });
   }
 }

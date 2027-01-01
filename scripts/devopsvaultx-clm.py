@@ -111,7 +111,7 @@ def sync_remote_to_local() -> None:
                 "execute",
                 "dvx-clm-db",
                 "--local",
-                "--command=DELETE FROM client_installations; DELETE FROM license_events; DELETE FROM licenses;",
+                "--command=DELETE FROM plans; DELETE FROM client_installations; DELETE FROM license_events; DELETE FROM licenses;",
             ],
             BACKEND_DIR,
         )

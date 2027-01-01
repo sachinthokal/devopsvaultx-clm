@@ -1,6 +1,6 @@
 import type { LicenseBundle, LicensePayloadObject, LicensePlan } from './types.js';
 
-export const PLAN_DAYS: Record<LicensePlan, number> = {
+export const PLAN_DAYS: Record<string, number> = {
   TRIAL_14D: 14,
   SHORT_30D: 30,
   ANNUAL_1Y: 365,
@@ -8,7 +8,8 @@ export const PLAN_DAYS: Record<LicensePlan, number> = {
   LONG_3Y: 1095,
 };
 
-export const SUPPORTED_PLANS = Object.keys(PLAN_DAYS) as LicensePlan[];
+export const SUPPORTED_PLANS = Object.keys(PLAN_DAYS);
+export const PLAN_ID_REGEX = /^[A-Z0-9][A-Z0-9_]{1,31}$/;
 
 export const DEVICE_ID_REGEX = /^DVXCLM-[A-Z0-9]{3}-[A-Z0-9]{4}$/;
 export const LICENSE_ID_REGEX = /^LIC-\d{4}-\d{4,}$/;
@@ -50,10 +51,14 @@ export function formatUtcIsoSeconds(date: Date): string {
   return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-export function computeExpiryDate(baseDate: Date, plan: LicensePlan): Date {
-  const days = PLAN_DAYS[plan];
+export function computeExpiryDateFromDays(baseDate: Date, days: number): Date {
   const ms = baseDate.getTime() + days * 24 * 60 * 60 * 1000;
   return new Date(ms);
+}
+
+export function computeExpiryDate(baseDate: Date, plan: LicensePlan): Date {
+  const days = PLAN_DAYS[plan] ?? 365;
+  return computeExpiryDateFromDays(baseDate, days);
 }
 
 /**
