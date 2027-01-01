@@ -150,6 +150,24 @@ export class ApiClient {
     });
   }
 
+  importLicense(body: {
+    bundle?: string | LicenseBundle;
+    payload?: string;
+    sig?: string;
+    email?: string;
+    notes?: string;
+  }): Promise<{
+    license: LicenseRecord;
+    payload: string;
+    sig: string;
+    bundle: LicenseBundle;
+  }> {
+    return this.request('/api/licenses/import', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
   renewLicense(
     lid: string,
     body: {

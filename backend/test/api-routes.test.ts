@@ -48,6 +48,15 @@ function createInMemoryDb() {
               return { results: [] as T[] };
             },
             async run() {
+              if (sql.startsWith('UPDATE licenses SET dev = ?')) {
+                const [dev, updatedAt, lid] = args as [string, string, string];
+                const rec = licenses.get(lid);
+                if (rec) {
+                  rec.dev = dev;
+                  rec.updated_at = updatedAt;
+                }
+                return { success: true };
+              }
               if (sql.startsWith('INSERT INTO licenses')) {
                 const [
                   lid,
@@ -283,7 +292,7 @@ test('Admin license lifecycle: issue -> verify -> revoke -> delete', async () =>
     payload: string;
     sig: string;
   };
-  assert.match(issued.license.lid, /^LIC-\d{4}-0001$/);
+  assert.match(issued.license.lid, /^LIC-\d{4}-0001-[A-Z0-9]{4}$/);
 
   // Verify issued license
   const verifyRes = await worker.fetch(
@@ -336,4 +345,121 @@ test('CORS omits Access-Control-Allow-Origin for untrusted origins', async () =>
     env,
   );
   assert.equal(res.headers.get('Access-Control-Allow-Origin'), null);
+});
+
+test('POST /api/licenses/import verifies Ed25519 bundle, imports into DB, and rejects duplicates or tampered signatures', async () => {
+  const env = createEnv();
+  const authHeader = {
+    Authorization: `Bearer ${env.ADMIN_TOKEN}`,
+    'Content-Type': 'application/json',
+  };
+
+  const payload = serializeLicensePayload({
+    lid: 'LIC-2027-0101',
+    app: 'retail-pos',
+    dev: 'DVXCLM-A1B-2C3D',
+    plan: 'ANNUAL_1Y',
+    exp: '2028-01-01T00:00:00Z',
+    cust: 'Offline Issued Shop',
+    iat: '2027-01-01T00:00:00Z',
+  });
+  const sig = await signPayload(payload, env.ED25519_PRIVATE_KEY);
+
+  // 1. Tampered signature -> 400
+  const badRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/licenses/import', {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ bundle: JSON.stringify({ payload, sig: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' }) }),
+    }),
+    env,
+  );
+  assert.equal(badRes.status, 400);
+
+  // 2. Valid bundle -> 201 Created
+  const okRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/licenses/import', {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        bundle: JSON.stringify({ payload, sig }),
+        email: 'shop@example.com',
+      }),
+    }),
+    env,
+  );
+  assert.equal(okRes.status, 201);
+  const imported = (await okRes.json()) as { license: LicenseRecord };
+  assert.equal(imported.license.lid, 'LIC-2027-0101');
+  assert.equal(imported.license.cust, 'Offline Issued Shop');
+
+  // 3. Duplicate import -> 409 Conflict
+  const dupRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/licenses/import', {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ bundle: JSON.stringify({ payload, sig }) }),
+    }),
+    env,
+  );
+  assert.equal(dupRes.status, 409);
+});
+
+test('POST /api/licenses/activate auto-binds first device and rejects second device', async () => {
+  const env = createEnv();
+  const authHeader = {
+    Authorization: `Bearer ${env.ADMIN_TOKEN}`,
+    'Content-Type': 'application/json',
+  };
+
+  // Issue license without device ID (AUTO_BIND)
+  const issueRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/licenses', {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        app: 'retail-pos',
+        plan: 'ANNUAL_1Y',
+        cust: 'Auto Bind Shop',
+      }),
+    }),
+    env,
+  );
+  assert.equal(issueRes.status, 201);
+  const issued = (await issueRes.json()) as { license: LicenseRecord };
+  assert.equal(issued.license.dev, 'AUTO_BIND');
+
+  // 1st PC activates -> binds to DVXCLM-111-2222
+  const act1 = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/licenses/activate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        licenseId: issued.license.lid,
+        deviceId: 'DVXCLM-111-2222',
+      }),
+    }),
+    env,
+  );
+  assert.equal(act1.status, 200);
+  const act1Body = (await act1.json()) as {
+    valid: boolean;
+    license: { dev: string };
+  };
+  assert.equal(act1Body.valid, true);
+  assert.equal(act1Body.license.dev, 'DVXCLM-111-2222');
+
+  // 2nd PC tries same key -> 403 rejected
+  const act2 = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/licenses/activate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        licenseId: issued.license.lid,
+        deviceId: 'DVXCLM-999-8888',
+      }),
+    }),
+    env,
+  );
+  assert.equal(act2.status, 403);
 });

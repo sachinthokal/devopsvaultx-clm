@@ -200,24 +200,12 @@ function buildClientReply(license: LicenseRecord) {
       ? []
       : [
           '━━━━━━━━━━━━━━━━━━━━━━',
-          '🚀 HOW TO ACTIVATE (3 EASY WAYS)',
+          '🚀 HOW TO ACTIVATE (1-STEP)',
           '━━━━━━━━━━━━━━━━━━━━━━',
           '1. Open your application and go to Activate / Renew License.',
-          `2. Choose any one of the 3 options below:`,
-          `   • Option 1 (File Upload): Upload the attached ${license.lid}.lic.json file (auto-activates immediately).`,
-          '   • Option 2 (1-Paste Bundle): Paste the Combined Bundle JSON below and click "Activate Bundle".',
-          '   • Option 3 (Manual): Paste License Payload & Signature separately and click "Activate License".',
+          `2. Enter your License Key below and click "Activate":`,
           '',
-          `▶ OPTION 1: License File (${license.lid}.lic.json)`,
-          '(Attached with this email — or download/save the Combined Bundle below as a .lic.json file)',
-          '',
-          '▶ OPTION 2: Combined Bundle JSON',
-          bundleJson,
-          '',
-          '▶ OPTION 3: Separate Payload & Signature',
-          `License Payload:\n${license.payload}`,
-          '',
-          `Signature (Base64):\n${license.sig}`,
+          `▶ LICENSE KEY: ${license.lid}`,
           '',
         ]),
     '━━━━━━━━━━━━━━━━━━━━━━',
@@ -280,6 +268,7 @@ export default function App() {
 
   // Modals
   const [showIssueModal, setShowIssueModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [issueInitialPlan, setIssueInitialPlan] =
     useState<LicensePlan>('ANNUAL_1Y');
   const [showPlansModal, setShowPlansModal] = useState(false);
@@ -588,6 +577,13 @@ export default function App() {
             </button>
             <button type="button" className="btn" onClick={openPublicKey}>
               Public Key
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setShowImportModal(true)}
+            >
+              Import .lic.json
             </button>
             <button
               type="button"
@@ -1064,6 +1060,18 @@ export default function App() {
         />
       )}
 
+      {showImportModal && client && (
+        <ImportLicenseModal
+          client={client}
+          onClose={() => setShowImportModal(false)}
+          onImported={(imported) => {
+            setShowImportModal(false);
+            void loadDashboard();
+            void openDetail(imported.lid);
+          }}
+        />
+      )}
+
       {showPlansModal && client && (
         <PlansModal
           client={client}
@@ -1241,7 +1249,9 @@ function IssueLicenseModal({
   const [submitting, setSubmitting] = useState(false);
 
   const normalizedDev = dev.trim().toUpperCase();
+  const isAutoBind = normalizedDev === '' || normalizedDev === 'AUTO_BIND';
   const isDevValid =
+    isAutoBind ||
     (normalizedDev === '*' && allowWildcard) ||
     DEVICE_ID_REGEX.test(normalizedDev);
   const selectedPlanObj = plans.find((p) => p.plan_id === plan);
@@ -1269,7 +1279,7 @@ function IssueLicenseModal({
       const res = await client.issueLicense({
         lid: customLid.trim() || undefined,
         app: app.trim().toLowerCase(),
-        dev: normalizedDev,
+        dev: isAutoBind ? 'AUTO_BIND' : normalizedDev,
         plan,
         cust: cust.trim(),
         email: email.trim() || undefined,
@@ -1302,12 +1312,14 @@ function IssueLicenseModal({
         <form onSubmit={handleSubmit}>
           <div className="modal-section-card">
             <div className="modal-section-title">
-              <span>Application & Hardware Binding</span>
-              {dev.trim().length > 0 && (
-                <span className={`badge ${isDevValid ? 'badge-active' : 'badge-revoked'}`}>
-                  {isDevValid ? 'Device ID Valid' : 'Expected DVXCLM-XXX-XXXX'}
-                </span>
-              )}
+              <span>Application & Device Binding</span>
+              <span className={`badge ${isDevValid ? 'badge-active' : 'badge-revoked'}`}>
+                {isAutoBind
+                  ? 'Auto-Bind on 1st PC'
+                  : isDevValid
+                    ? 'Device ID Valid'
+                    : 'Expected DVXCLM-XXX-XXXX'}
+              </span>
             </div>
 
             <div className="grid-2">
@@ -1360,11 +1372,10 @@ function IssueLicenseModal({
             )}
 
             <div className="field">
-              <label>Client Device ID *</label>
+              <label>Client Device ID (optional — auto-binds on 1st activation)</label>
               <input
                 className="input mono"
-                required
-                placeholder="DVXCLM-A1B-2C3D"
+                placeholder="Leave blank for Auto-Bind, or DVXCLM-A1B-2C3D"
                 value={dev}
                 onChange={(e) => setDev(e.target.value)}
               />
@@ -1739,8 +1750,20 @@ function LicenseDetailModal({
 
             <div className="modal-section-card" style={{ marginBottom: 0 }}>
               <div className="modal-section-title">
-                <span>Send License Reply (auto-downloads {license.lid}.lic.json)</span>
-                <CopyButton text={clientReplyText} label="Copy Email" />
+                <span>1-Code License Key & Delivery</span>
+                <div className="actions-row" style={{ gap: 6 }}>
+                  <CopyButton text={license.lid} label="Copy Key" />
+                  <CopyButton text={clientReplyText} label="Copy Message" />
+                </div>
+              </div>
+              <div
+                className="plan-preview-bar"
+                style={{ marginBottom: 12, justifyContent: 'space-between' }}
+              >
+                <span className="muted">License Key</span>
+                <strong className="mono" style={{ fontSize: '0.96rem', letterSpacing: '0.03em' }}>
+                  {license.lid}
+                </strong>
               </div>
               <div className="actions-row">
                 <a
@@ -1749,24 +1772,15 @@ function LicenseDetailModal({
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ textDecoration: 'none' }}
-                  onClick={() => downloadBundleFile(license)}
                 >
                   Send via Gmail
                 </a>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => downloadBundleFile(license)}
-                >
-                  Download .lic.json
-                </button>
                 <a
                   className="btn btn-sm btn-whatsapp"
                   href={whatsappHref}
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ textDecoration: 'none' }}
-                  onClick={() => downloadBundleFile(license)}
                 >
                   Send via WhatsApp
                 </a>
@@ -1780,7 +1794,16 @@ function LicenseDetailModal({
             <div className="field">
               <div className="code-header">
                 <span>Combined Bundle JSON (1-Paste Format)</span>
-                <CopyButton text={bundleJson} label="Copy Bundle" />
+                <div className="actions-row">
+                  <CopyButton text={bundleJson} label="Copy Bundle" />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => downloadBundleFile(license)}
+                  >
+                    Download .lic.json
+                  </button>
+                </div>
               </div>
               <div className="code-box">{bundleJson}</div>
             </div>
@@ -1917,6 +1940,180 @@ function InstallationDetailModal({
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function ImportLicenseModal({
+  client,
+  onClose,
+  onImported,
+}: {
+  client: ApiClient;
+  onClose: () => void;
+  onImported: (lic: LicenseRecord) => void;
+}) {
+  const [bundleText, setBundleText] = useState('');
+  const [email, setEmail] = useState('');
+  const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const preview = useMemo(() => {
+    const trimmed = bundleText.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = JSON.parse(trimmed) as { payload?: string; sig?: string };
+      if (!parsed.payload || !parsed.sig) return null;
+      const decoded = JSON.parse(parsed.payload) as {
+        lid?: string;
+        app?: string;
+        dev?: string;
+        plan?: string;
+        cust?: string;
+        exp?: string;
+      };
+      if (!decoded.lid) return null;
+      return decoded;
+    } catch {
+      return null;
+    }
+  }, [bundleText]);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    try {
+      const text = await file.text();
+      setBundleText(text.trim());
+    } catch {
+      setError('Failed to read selected file.');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!bundleText.trim()) {
+      setError('Upload a .lic.json file or paste the Combined Bundle JSON.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await client.importLicense({
+        bundle: bundleText.trim(),
+        email: email.trim() || undefined,
+        notes: notes.trim() || undefined,
+      });
+      onImported(res.license);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to import license');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div className="brand-title-row">
+            <h2>Import Offline .lic.json</h2>
+            <span className="badge badge-plan">Signature Verified</span>
+          </div>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        <p className="muted" style={{ marginTop: 0 }}>
+          Upload a `.lic.json` file issued offline to verify its Ed25519 signature
+          and track it in the live database.
+        </p>
+
+        {error && <div className="alert alert-error">{error}</div>}
+
+        <form onSubmit={handleSubmit}>
+          <div className="field">
+            <label>Upload .lic.json File</label>
+            <input
+              className="input"
+              type="file"
+              accept=".json,.lic.json,application/json"
+              onChange={(e) => void handleFileChange(e)}
+            />
+          </div>
+
+          <div className="field">
+            <label>Or Paste Combined Bundle JSON *</label>
+            <textarea
+              className="textarea mono"
+              rows={3}
+              required
+              placeholder='{"payload":"...","sig":"..."}'
+              value={bundleText}
+              onChange={(e) => setBundleText(e.target.value)}
+            />
+          </div>
+
+          {preview && (
+            <div className="detail-grid">
+              <div>
+                <div className="detail-item-label">License ID</div>
+                <div className="detail-item-value mono">{preview.lid}</div>
+              </div>
+              <div>
+                <div className="detail-item-label">Customer</div>
+                <div className="detail-item-value">{preview.cust}</div>
+              </div>
+              <div>
+                <div className="detail-item-label">App / Plan</div>
+                <div className="detail-item-value mono">
+                  {preview.app} • {preview.plan}
+                </div>
+              </div>
+              <div>
+                <div className="detail-item-label">Device / Expires</div>
+                <div className="detail-item-value mono">
+                  {preview.dev} • {formatShortDate(preview.exp ?? null)}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid-2">
+            <div className="field">
+              <label>Customer Email (optional)</label>
+              <input
+                className="input"
+                type="email"
+                placeholder="owner@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label>Notes (optional)</label>
+              <input
+                className="input"
+                placeholder="Imported from offline issue"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="actions-row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              {submitting ? 'Verifying & Importing...' : 'Import & Track License'}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

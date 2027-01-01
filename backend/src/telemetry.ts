@@ -128,20 +128,32 @@ export async function handleTelemetryHeartbeat(
     let isRevokedInDb = false;
     let revokeReason: string | null = null;
     let dbLicenseStatus: string | null = null;
+    let dbExp: string | null = null;
+    let dbPlan: string | null = null;
 
     if (licenseId) {
       const licRow = await env.DB.prepare(
-        `SELECT status, revoke_reason FROM licenses WHERE lid = ? LIMIT 1`,
+        `SELECT status, revoke_reason, exp, plan FROM licenses WHERE lid = ? LIMIT 1`,
       )
         .bind(licenseId)
-        .first<{ status: string; revoke_reason: string | null }>();
+        .first<{
+          status: string;
+          revoke_reason: string | null;
+          exp: string;
+          plan: string;
+        }>();
 
       if (licRow) {
         dbLicenseStatus = licRow.status.toUpperCase();
+        dbExp = licRow.exp;
+        dbPlan = licRow.plan;
         if (dbLicenseStatus === 'REVOKED') {
           isRevokedInDb = true;
           authoritativeStatus = 'REVOKED';
           revokeReason = licRow.revoke_reason ?? 'Revoked by administrator';
+        } else if (Date.parse(licRow.exp) < Date.now()) {
+          dbLicenseStatus = 'EXPIRED';
+          authoritativeStatus = 'EXPIRED';
         }
       }
     }
@@ -232,6 +244,24 @@ export async function handleTelemetryHeartbeat(
           valid: true,
           revoked: false,
           licenseStatus: 'ACTIVE',
+          exp: dbExp,
+          plan: dbPlan,
+        },
+        200,
+        corsHeaders,
+      );
+    }
+
+    if (dbLicenseStatus === 'EXPIRED') {
+      return jsonResponse(
+        {
+          ok: true,
+          valid: false,
+          revoked: false,
+          expired: true,
+          licenseStatus: 'EXPIRED',
+          exp: dbExp,
+          plan: dbPlan,
         },
         200,
         corsHeaders,

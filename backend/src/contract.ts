@@ -12,7 +12,7 @@ export const SUPPORTED_PLANS = Object.keys(PLAN_DAYS);
 export const PLAN_ID_REGEX = /^[A-Z0-9][A-Z0-9_]{1,31}$/;
 
 export const DEVICE_ID_REGEX = /^DVXCLM-[A-Z0-9]{3}-[A-Z0-9]{4}$/;
-export const LICENSE_ID_REGEX = /^LIC-\d{4}-\d{4,}$/;
+export const LICENSE_ID_REGEX = /^LIC-\d{4}-\d{4,}(?:-[A-Z0-9]{4,8})?$/;
 export const APP_ID_REGEX = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 
 export function isValidPlan(plan: string): plan is LicensePlan {
@@ -24,6 +24,9 @@ export function normalizeAndValidateDeviceId(
   allowWildcard: boolean,
 ): { valid: true; dev: string } | { valid: false; error: string } {
   const dev = rawDev.trim().toUpperCase();
+  if (!dev || dev === 'AUTO_BIND') {
+    return { valid: true, dev: 'AUTO_BIND' };
+  }
   if (dev === '*') {
     if (!allowWildcard) {
       return {
