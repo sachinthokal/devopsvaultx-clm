@@ -1244,6 +1244,14 @@ function IssueLicenseModal({
   const isDevValid =
     (normalizedDev === '*' && allowWildcard) ||
     DEVICE_ID_REGEX.test(normalizedDev);
+  const selectedPlanObj = plans.find((p) => p.plan_id === plan);
+  const effectivePrice = selectedPlanObj
+    ? selectedPlanObj.discount_percent > 0
+      ? Math.round(
+          selectedPlanObj.price_inr * (1 - selectedPlanObj.discount_percent / 100),
+        )
+      : selectedPlanObj.price_inr
+    : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1280,7 +1288,10 @@ function IssueLicenseModal({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>Issue New License</h2>
+          <div className="brand-title-row">
+            <h2>Issue New License</h2>
+            <span className="badge badge-plan">Ed25519 Signed</span>
+          </div>
           <button type="button" className="btn btn-sm" onClick={onClose}>
             Close
           </button>
@@ -1289,101 +1300,142 @@ function IssueLicenseModal({
         {error && <div className="alert alert-error">{error}</div>}
 
         <form onSubmit={handleSubmit}>
-          <div className="grid-2">
+          <div className="modal-section-card">
+            <div className="modal-section-title">
+              <span>Application & Hardware Binding</span>
+              {dev.trim().length > 0 && (
+                <span className={`badge ${isDevValid ? 'badge-active' : 'badge-revoked'}`}>
+                  {isDevValid ? 'Device ID Valid' : 'Expected DVXCLM-XXX-XXXX'}
+                </span>
+              )}
+            </div>
+
+            <div className="grid-2">
+              <div className="field">
+                <label>App Identifier *</label>
+                <input
+                  className="input mono"
+                  required
+                  placeholder="retail-pos"
+                  value={app}
+                  onChange={(e) => setApp(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label>Plan *</label>
+                <select
+                  className="select"
+                  value={plan}
+                  onChange={(e) => setPlan(e.target.value as LicensePlan)}
+                >
+                  {plans.map((p) => (
+                    <option key={p.plan_id} value={p.plan_id}>
+                      {p.plan_id} — {p.label} ({p.days}d)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {selectedPlanObj && (
+              <div className="plan-preview-bar">
+                <div className="actions-row" style={{ gap: 6 }}>
+                  <span className="badge badge-plan">{selectedPlanObj.days} Days</span>
+                  {selectedPlanObj.offer_tag && (
+                    <span className="offer-badge">{selectedPlanObj.offer_tag}</span>
+                  )}
+                </div>
+                <div className="actions-row" style={{ gap: 8 }}>
+                  {effectivePrice !== null && (
+                    <strong>{formatInr(effectivePrice)}</strong>
+                  )}
+                  {selectedPlanObj.discount_percent > 0 && (
+                    <span className="plan-discount-pill">
+                      {selectedPlanObj.discount_percent}% OFF
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="field">
-              <label>App Identifier *</label>
+              <label>Client Device ID *</label>
               <input
                 className="input mono"
                 required
-                placeholder="retail-pos"
-                value={app}
-                onChange={(e) => setApp(e.target.value)}
+                placeholder="DVXCLM-A1B-2C3D"
+                value={dev}
+                onChange={(e) => setDev(e.target.value)}
               />
             </div>
 
-            <div className="field">
-              <label>Plan *</label>
-              <select
-                className="select"
-                value={plan}
-                onChange={(e) => setPlan(e.target.value as LicensePlan)}
-              >
-                {plans.map((p) => (
-                  <option key={p.plan_id} value={p.plan_id}>
-                    {p.plan_id} — {p.label} ({p.days}d)
-                  </option>
-                ))}
-              </select>
+            <label className="toggle-card" style={{ marginBottom: 0 }}>
+              <input
+                type="checkbox"
+                checked={allowWildcard}
+                onChange={(e) => setAllowWildcard(e.target.checked)}
+              />
+              <span>
+                Allow wildcard device <span className="tag mono">*</span> (unchecked by
+                default for hardware binding)
+              </span>
+            </label>
+          </div>
+
+          <div className="modal-section-card" style={{ marginBottom: 16 }}>
+            <div className="modal-section-title">
+              <span>Customer & Metadata</span>
+            </div>
+
+            <div className="grid-2">
+              <div className="field">
+                <label>Customer / Organization *</label>
+                <input
+                  className="input"
+                  required
+                  placeholder="Om Sai Brand Home"
+                  value={cust}
+                  onChange={(e) => setCust(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label>Customer Email (optional)</label>
+                <input
+                  className="input"
+                  type="email"
+                  placeholder="owner@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="grid-2">
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>Custom License ID (optional)</label>
+                <input
+                  className="input mono"
+                  placeholder="Auto (LIC-YYYY-NNNN)"
+                  value={customLid}
+                  onChange={(e) => setCustomLid(e.target.value)}
+                />
+              </div>
+
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>Internal Notes (optional)</label>
+                <input
+                  className="input"
+                  placeholder="Invoice # / POS terminal info"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </div>
             </div>
           </div>
 
-          <div className="field">
-            <label>Client Device ID (DVXCLM-XXX-XXXX) *</label>
-            <input
-              className="input mono"
-              required
-              placeholder="DVXCLM-A1B-2C3D"
-              value={dev}
-              onChange={(e) => setDev(e.target.value)}
-            />
-          </div>
-
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={allowWildcard}
-              onChange={(e) => setAllowWildcard(e.target.checked)}
-            />
-            Allow wildcard device (`*`) — unchecked by default for hardware binding
-          </label>
-
-          <div className="grid-2">
-            <div className="field">
-              <label>Customer / Organization Name *</label>
-              <input
-                className="input"
-                required
-                placeholder="Om Sai Brand Home"
-                value={cust}
-                onChange={(e) => setCust(e.target.value)}
-              />
-            </div>
-
-            <div className="field">
-              <label>Customer Email (optional)</label>
-              <input
-                className="input"
-                type="email"
-                placeholder="owner@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="grid-2">
-            <div className="field">
-              <label>Custom License ID (optional, auto-generated if blank)</label>
-              <input
-                className="input mono"
-                placeholder="LIC-2026-0001"
-                value={customLid}
-                onChange={(e) => setCustomLid(e.target.value)}
-              />
-            </div>
-
-            <div className="field">
-              <label>Internal Notes (optional)</label>
-              <input
-                className="input"
-                placeholder="Invoice # / POS terminal info"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="actions-row" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
+          <div className="actions-row" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="btn" onClick={onClose}>
               Cancel
             </button>
@@ -2129,6 +2181,30 @@ function PlansModal({
 }) {
   const [editingPlan, setEditingPlan] = useState<PlanRecord | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [cardsPerSlide, setCardsPerSlide] = useState(() => {
+    if (typeof window === 'undefined') return 4;
+    if (window.innerWidth <= 640) return 1;
+    if (window.innerWidth <= 1023) return 2;
+    return 4;
+  });
+
+  useEffect(() => {
+    const updateCount = () => {
+      const next =
+        window.innerWidth <= 640 ? 1 : window.innerWidth <= 1023 ? 2 : 4;
+      setCardsPerSlide(next);
+    };
+    window.addEventListener('resize', updateCount);
+    return () => window.removeEventListener('resize', updateCount);
+  }, []);
+
+  const totalSlides = Math.max(1, Math.ceil(plans.length / cardsPerSlide));
+  const safeSlideIndex = Math.min(slideIndex, totalSlides - 1);
+  const visiblePlans = plans.slice(
+    safeSlideIndex * cardsPerSlide,
+    safeSlideIndex * cardsPerSlide + cardsPerSlide,
+  );
 
   const [planId, setPlanId] = useState('');
   const [label, setLabel] = useState('');
@@ -2485,75 +2561,125 @@ function PlansModal({
             </div>
           </form>
         ) : (
-          <div className="plans-grid">
-            {plans.map((p) => {
-              const hasDiscount = p.discount_percent > 0;
-              const finalPrice = hasDiscount
-                ? Math.round(p.price_inr * (1 - p.discount_percent / 100))
-                : p.price_inr;
-              const isHighlighted = Boolean(p.is_popular) || hasDiscount;
-              return (
-                <div
-                  key={p.plan_id}
-                  className={`plan-card plan-accent-${p.accent_color || 'indigo'}${isHighlighted ? ' popular' : ''}`}
-                >
-                  <div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 6,
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <span className="badge badge-plan">{p.plan_id}</span>
-                      <div className="actions-row" style={{ gap: 4 }}>
-                        {p.offer_tag && (
-                          <span className="offer-badge">{p.offer_tag}</span>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => openEdit(p)}
-                        >
-                          Edit
-                        </button>
+          <>
+            <div key={safeSlideIndex} className="plans-carousel-grid">
+              {visiblePlans.map((p) => {
+                const hasDiscount = p.discount_percent > 0;
+                const finalPrice = hasDiscount
+                  ? Math.round(p.price_inr * (1 - p.discount_percent / 100))
+                  : p.price_inr;
+                const isHighlighted = Boolean(p.is_popular) || hasDiscount;
+                return (
+                  <div
+                    key={p.plan_id}
+                    className={`plan-card plan-accent-${p.accent_color || 'indigo'}${isHighlighted ? ' popular' : ''}`}
+                  >
+                    <div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span className="badge badge-plan">{p.plan_id}</span>
+                        <div className="actions-row" style={{ gap: 4 }}>
+                          {p.offer_tag && (
+                            <span className="offer-badge">{p.offer_tag}</span>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-xs"
+                            onClick={() => openEdit(p)}
+                          >
+                            Edit
+                          </button>
+                        </div>
                       </div>
+                      <h3 style={{ margin: '12px 0 2px', fontSize: '1.05rem' }}>
+                        {p.label}
+                      </h3>
+                      <div className="plan-price-row">
+                        <span className="plan-price">{formatInr(finalPrice)}</span>
+                        {hasDiscount && (
+                          <>
+                            <span className="plan-price-old">
+                              {formatInr(p.price_inr)}
+                            </span>
+                            <span className="plan-discount-pill">
+                              {p.discount_percent}% OFF
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <p className="muted" style={{ margin: 0 }}>
+                        {p.days} Days{p.note ? ` • ${p.note}` : ''}
+                      </p>
                     </div>
-                    <h3 style={{ margin: '12px 0 2px', fontSize: '1.05rem' }}>
-                      {p.label}
-                    </h3>
-                    <div className="plan-price-row">
-                      <span className="plan-price">{formatInr(finalPrice)}</span>
-                      {hasDiscount && (
-                        <>
-                          <span className="plan-price-old">
-                            {formatInr(p.price_inr)}
-                          </span>
-                          <span className="plan-discount-pill">
-                            {p.discount_percent}% OFF
-                          </span>
-                        </>
-                      )}
-                    </div>
-                    <p className="muted" style={{ margin: 0 }}>
-                      {p.days} Days{p.note ? ` • ${p.note}` : ''}
-                    </p>
-                  </div>
 
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${isHighlighted ? 'btn-primary' : ''}`}
+                      style={{ width: '100%', textTransform: 'uppercase' }}
+                      onClick={() => onSelectPlan(p.plan_id)}
+                    >
+                      Issue This Plan
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {totalSlides > 1 && (
+              <div className="plans-slider-bar">
+                <span className="muted">
+                  Showing {safeSlideIndex * cardsPerSlide + 1}–
+                  {Math.min(
+                    (safeSlideIndex + 1) * cardsPerSlide,
+                    plans.length,
+                  )}{' '}
+                  of {plans.length} plans
+                </span>
+                <div className="slider-dots">
+                  {Array.from({ length: totalSlides }).map((_, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      aria-label={`Slide ${idx + 1}`}
+                      className={`slider-dot${idx === safeSlideIndex ? ' active' : ''}`}
+                      onClick={() => setSlideIndex(idx)}
+                    />
+                  ))}
+                </div>
+                <div className="actions-row">
                   <button
                     type="button"
-                    className={`btn btn-sm ${isHighlighted ? 'btn-primary' : ''}`}
-                    style={{ width: '100%', textTransform: 'uppercase' }}
-                    onClick={() => onSelectPlan(p.plan_id)}
+                    className="btn btn-sm"
+                    disabled={safeSlideIndex === 0}
+                    onClick={() =>
+                      setSlideIndex((prev) => Math.max(0, prev - 1))
+                    }
                   >
-                    Issue This Plan
+                    ‹ Prev
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={safeSlideIndex >= totalSlides - 1}
+                    onClick={() =>
+                      setSlideIndex((prev) =>
+                        Math.min(totalSlides - 1, prev + 1),
+                      )
+                    }
+                  >
+                    Next ›
                   </button>
                 </div>
-              );
-            })}
-          </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
