@@ -124,7 +124,29 @@ export async function handleTelemetryHeartbeat(
   const nowIso = formatUtcIsoSeconds(new Date());
 
   try {
-    const isUnactivatedHeartbeat = !licenseId && status === 'UNACTIVATED';
+    let authoritativeStatus = status;
+    let isRevokedInDb = false;
+    let revokeReason: string | null = null;
+    let dbLicenseStatus: string | null = null;
+
+    if (licenseId) {
+      const licRow = await env.DB.prepare(
+        `SELECT status, revoke_reason FROM licenses WHERE lid = ? LIMIT 1`,
+      )
+        .bind(licenseId)
+        .first<{ status: string; revoke_reason: string | null }>();
+
+      if (licRow) {
+        dbLicenseStatus = licRow.status.toUpperCase();
+        if (dbLicenseStatus === 'REVOKED') {
+          isRevokedInDb = true;
+          authoritativeStatus = 'REVOKED';
+          revokeReason = licRow.revoke_reason ?? 'Revoked by administrator';
+        }
+      }
+    }
+
+    const isUnactivatedHeartbeat = !licenseId && authoritativeStatus === 'UNACTIVATED';
 
     if (isUnactivatedHeartbeat) {
       const existingActive = await env.DB.prepare(
@@ -169,7 +191,7 @@ export async function handleTelemetryHeartbeat(
         appVersion,
         licenseId,
         plan,
-        status,
+        authoritativeStatus,
         activatedAt,
         expiryDate,
         lastEvent,
@@ -179,7 +201,7 @@ export async function handleTelemetryHeartbeat(
       )
       .run();
 
-    if (status === 'ACTIVE' || Boolean(licenseId)) {
+    if (authoritativeStatus === 'ACTIVE' || Boolean(licenseId)) {
       await env.DB.prepare(
         `DELETE FROM client_installations
          WHERE device_id = ? AND app_id != ?
@@ -189,7 +211,43 @@ export async function handleTelemetryHeartbeat(
         .run();
     }
 
-    return jsonResponse({ ok: true }, 200, corsHeaders);
+    if (isRevokedInDb) {
+      return jsonResponse(
+        {
+          ok: true,
+          valid: false,
+          revoked: true,
+          licenseStatus: 'REVOKED',
+          revokeReason,
+        },
+        200,
+        corsHeaders,
+      );
+    }
+
+    if (dbLicenseStatus === 'ACTIVE') {
+      return jsonResponse(
+        {
+          ok: true,
+          valid: true,
+          revoked: false,
+          licenseStatus: 'ACTIVE',
+        },
+        200,
+        corsHeaders,
+      );
+    }
+
+    return jsonResponse(
+      {
+        ok: true,
+        valid: authoritativeStatus === 'ACTIVE',
+        revoked: false,
+        licenseStatus: authoritativeStatus ?? 'UNACTIVATED',
+      },
+      200,
+      corsHeaders,
+    );
   } catch (err) {
     console.error('Telemetry heartbeat DB error:', err);
     return jsonResponse({ error: 'Unable to record telemetry.' }, 500, corsHeaders);
@@ -221,14 +279,21 @@ export async function handleListInstallations(
     where.push(`app_id = ?`);
     bindings.push(appIdFilter);
   }
-  if (statusFilter === 'ACTIVE' || statusFilter === 'EXPIRED' || statusFilter === 'UNACTIVATED') {
+  if (
+    statusFilter === 'ACTIVE' ||
+    statusFilter === 'EXPIRED' ||
+    statusFilter === 'UNACTIVATED' ||
+    statusFilter === 'REVOKED'
+  ) {
     where.push(`UPPER(COALESCE(status, 'UNACTIVATED')) = ?`);
     bindings.push(statusFilter);
   }
   if (q) {
-    where.push(`(COALESCE(shop_name, '') LIKE ? OR device_id LIKE ? OR COALESCE(license_id, '') LIKE ?)`);
+    where.push(
+      `(COALESCE(shop_name, '') LIKE ? OR device_id LIKE ? OR COALESCE(license_id, '') LIKE ? OR app_id LIKE ? OR COALESCE(plan, '') LIKE ? OR COALESCE(app_version, '') LIKE ? OR COALESCE(os, '') LIKE ?)`,
+    );
     const like = `%${q}%`;
-    bindings.push(like, like, like);
+    bindings.push(like, like, like, like, like, like, like);
   }
 
   const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
@@ -251,7 +316,7 @@ export async function handleListInstallations(
       COUNT(*) AS totalDevices,
       COALESCE(SUM(CASE WHEN UPPER(COALESCE(status, '')) = 'ACTIVE' THEN 1 ELSE 0 END), 0) AS activeLicenses,
       COALESCE(SUM(CASE WHEN UPPER(COALESCE(plan, '')) = 'TRIAL_14D' THEN 1 ELSE 0 END), 0) AS trials,
-      COALESCE(SUM(CASE WHEN UPPER(COALESCE(status, 'UNACTIVATED')) IN ('EXPIRED', 'UNACTIVATED') THEN 1 ELSE 0 END), 0) AS expiredOrUnactivated,
+      COALESCE(SUM(CASE WHEN UPPER(COALESCE(status, 'UNACTIVATED')) IN ('EXPIRED', 'UNACTIVATED', 'REVOKED') THEN 1 ELSE 0 END), 0) AS expiredOrUnactivated,
       COALESCE(SUM(CASE WHEN last_seen_at >= ? THEN 1 ELSE 0 END), 0) AS activeLast24h
     FROM client_installations`,
   )

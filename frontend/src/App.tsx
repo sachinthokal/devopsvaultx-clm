@@ -230,7 +230,9 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
 
-  // Client Installations state
+  // Filters & Pagination (10 per page)
+  const PAGE_SIZE = 10;
+  const [installOffset, setInstallOffset] = useState(0);
   const [installations, setInstallations] = useState<ClientInstallationRecord[]>([]);
   const [installSummary, setInstallSummary] = useState<InstallationSummary | null>(null);
   const [installTotal, setInstallTotal] = useState(0);
@@ -239,8 +241,6 @@ export default function App() {
   const [debouncedInstallSearch, setDebouncedInstallSearch] = useState('');
   const [installStatusFilter, setInstallStatusFilter] = useState('');
 
-  // Filters & Pagination
-  const PAGE_SIZE = 50;
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -256,6 +256,8 @@ export default function App() {
     license: LicenseRecord;
     events: LicenseEventRecord[];
   } | null>(null);
+  const [installDetail, setInstallDetail] =
+    useState<ClientInstallationRecord | null>(null);
   const [renewTarget, setRenewTarget] = useState<LicenseRecord | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<LicenseRecord | null>(null);
   const [reactivateTarget, setReactivateTarget] =
@@ -344,6 +346,7 @@ export default function App() {
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedInstallSearch(installSearch.trim());
+      setInstallOffset(0);
     }, 300);
     return () => clearTimeout(timer);
   }, [installSearch]);
@@ -356,7 +359,8 @@ export default function App() {
       const res = await client.listInstallations({
         q: debouncedInstallSearch || undefined,
         status: installStatusFilter || undefined,
-        limit: 100,
+        limit: PAGE_SIZE,
+        offset: installOffset,
       });
       setInstallations(res.items);
       setInstallTotal(res.total);
@@ -372,13 +376,19 @@ export default function App() {
     } finally {
       setInstallLoading(false);
     }
-  }, [client, debouncedInstallSearch, installStatusFilter, handleLogout]);
+  }, [
+    client,
+    debouncedInstallSearch,
+    installStatusFilter,
+    installOffset,
+    handleLogout,
+  ]);
 
   useEffect(() => {
-    if (client && activeTab === 'installations') {
+    if (client) {
       void loadInstallations();
     }
-  }, [client, activeTab, loadInstallations]);
+  }, [client, loadInstallations]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -488,288 +498,364 @@ export default function App() {
   }
 
   return (
-    <div className="container">
+    <div className="app-shell">
       <header className="topbar">
-        <div className="brand">
-          <div className="brand-badge">DVX</div>
-          <div>
-            <h1>DVX-CLM Admin Portal</h1>
-            <p className="mono">{apiUrl}</p>
+        <div className="topbar-inner">
+          <div className="brand">
+            <div className="brand-badge">DVX</div>
+            <div>
+              <div className="brand-title-row">
+                <h1>DVX-CLM Admin Portal</h1>
+                <span
+                  className={`env-pill ${
+                    apiUrl.includes('localhost') || apiUrl.includes('127.0.0.1')
+                      ? 'env-local'
+                      : 'env-live'
+                  }`}
+                >
+                  {apiUrl.includes('localhost') || apiUrl.includes('127.0.0.1')
+                    ? 'Local'
+                    : 'Production'}
+                </span>
+              </div>
+              <div className="brand-sub mono">{apiUrl}</div>
+            </div>
           </div>
-        </div>
 
-        <div className="actions-row">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setShowPlansModal(true)}
-          >
-            Plans
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setShowVerifyModal(true)}
-          >
-            Verify License
-          </button>
-          <button type="button" className="btn" onClick={openPublicKey}>
-            Public Key
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              setIssueInitialPlan('ANNUAL_1Y');
-              setShowIssueModal(true);
-            }}
-          >
-            + Issue License
-          </button>
-          <button type="button" className="btn" onClick={handleLogout}>
-            Sign Out
-          </button>
+          <div className="actions-row">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setShowPlansModal(true)}
+            >
+              Plans
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setShowVerifyModal(true)}
+            >
+              Verify License
+            </button>
+            <button type="button" className="btn" onClick={openPublicKey}>
+              Public Key
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setIssueInitialPlan('ANNUAL_1Y');
+                setShowIssueModal(true);
+              }}
+            >
+              + Issue License
+            </button>
+            <button type="button" className="btn" onClick={handleLogout}>
+              Sign Out
+            </button>
+          </div>
         </div>
       </header>
 
-      {bannerError && <div className="alert alert-error">{bannerError}</div>}
+      <main className="main-shell">
+        {bannerError && <div className="alert alert-error">{bannerError}</div>}
 
-      <div className="tab-bar">
-        <button
-          type="button"
-          className={`tab-btn${activeTab === 'licenses' ? ' active' : ''}`}
-          onClick={() => setActiveTab('licenses')}
-        >
-          Licenses
-        </button>
-        <button
-          type="button"
-          className={`tab-btn${activeTab === 'installations' ? ' active' : ''}`}
-          onClick={() => setActiveTab('installations')}
-        >
-          Client Installations (Live Status)
-        </button>
-      </div>
+        <div className="tab-bar">
+          <button
+            type="button"
+            className={`tab-btn${activeTab === 'licenses' ? ' active' : ''}`}
+            onClick={() => setActiveTab('licenses')}
+          >
+            Licenses
+            <span className="tab-count">{stats?.total ?? total}</span>
+          </button>
+          <button
+            type="button"
+            className={`tab-btn${activeTab === 'installations' ? ' active' : ''}`}
+            onClick={() => setActiveTab('installations')}
+          >
+            Client Installations
+            <span className="tab-count">
+              {installSummary?.totalDevices ?? installTotal}
+            </span>
+          </button>
+        </div>
 
-      {activeTab === 'installations' ? (
-        <>
-          <section className="kpi-grid">
-            <div className="kpi-card">
-              <div className="kpi-label">Total Installed Devices</div>
-              <div className="kpi-value">{installSummary?.totalDevices ?? '—'}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Active Licenses</div>
-              <div className="kpi-value" style={{ color: '#6ee7b7' }}>
-                {installSummary?.activeLicenses ?? '—'}
+        {activeTab === 'installations' ? (
+          <>
+            <section className="kpi-grid">
+              <div className="kpi-card">
+                <div className="kpi-top">
+                  <span className="kpi-label">Installed Devices</span>
+                  <span className="kpi-tag">Total</span>
+                </div>
+                <div className="kpi-value">{installSummary?.totalDevices ?? '—'}</div>
               </div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Trials (TRIAL_14D)</div>
-              <div className="kpi-value" style={{ color: '#93c5fd' }}>
-                {installSummary?.trials ?? '—'}
+              <div className="kpi-card">
+                <div className="kpi-top">
+                  <span className="kpi-label">Active Licenses</span>
+                  <span className="kpi-tag">Live</span>
+                </div>
+                <div className="kpi-value" style={{ color: '#6ee7b7' }}>
+                  {installSummary?.activeLicenses ?? '—'}
+                </div>
               </div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Expired / Unactivated</div>
-              <div className="kpi-value" style={{ color: '#fbbf24' }}>
-                {installSummary?.expiredOrUnactivated ?? '—'}
+              <div className="kpi-card">
+                <div className="kpi-top">
+                  <span className="kpi-label">Trials</span>
+                  <span className="kpi-tag">14D</span>
+                </div>
+                <div className="kpi-value" style={{ color: '#93c5fd' }}>
+                  {installSummary?.trials ?? '—'}
+                </div>
               </div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Active Last 24h</div>
-              <div className="kpi-value" style={{ color: '#a5b4fc' }}>
-                {installSummary?.activeLast24h ?? '—'}
+              <div className="kpi-card">
+                <div className="kpi-top">
+                  <span className="kpi-label">Expired / Unactivated</span>
+                  <span className="kpi-tag">Attention</span>
+                </div>
+                <div className="kpi-value" style={{ color: '#fcd34d' }}>
+                  {installSummary?.expiredOrUnactivated ?? '—'}
+                </div>
               </div>
-            </div>
-          </section>
+              <div className="kpi-card">
+                <div className="kpi-top">
+                  <span className="kpi-label">Active Last 24h</span>
+                  <span className="kpi-tag">Pulse</span>
+                </div>
+                <div className="kpi-value" style={{ color: '#a5b4fc' }}>
+                  {installSummary?.activeLast24h ?? '—'}
+                </div>
+              </div>
+            </section>
 
-          <section className="panel">
-            <div className="toolbar">
-              <input
-                className="input search-input"
-                placeholder="Search by Shop Name, Device ID, License ID..."
-                value={installSearch}
-                onChange={(e) => setInstallSearch(e.target.value)}
-              />
-              <select
-                className="select"
-                value={installStatusFilter}
-                onChange={(e) => setInstallStatusFilter(e.target.value)}
-              >
-                <option value="">All Statuses</option>
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="EXPIRED">EXPIRED</option>
-                <option value="UNACTIVATED">UNACTIVATED</option>
-              </select>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void loadInstallations()}
-                disabled={installLoading}
-              >
-                {installLoading ? 'Refreshing...' : 'Refresh'}
-              </button>
-            </div>
+            <section className="panel">
+              <div className="toolbar">
+                <input
+                  className="input search-input"
+                  placeholder="Search by Shop, App, Device ID, License ID, Plan, OS..."
+                  value={installSearch}
+                  onChange={(e) => setInstallSearch(e.target.value)}
+                />
+                <select
+                  className="select"
+                  value={installStatusFilter}
+                  onChange={(e) => {
+                    setInstallStatusFilter(e.target.value);
+                    setInstallOffset(0);
+                  }}
+                >
+                  <option value="">All Statuses</option>
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="EXPIRED">EXPIRED</option>
+                  <option value="REVOKED">REVOKED</option>
+                  <option value="UNACTIVATED">UNACTIVATED</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void loadInstallations()}
+                  disabled={installLoading}
+                >
+                  {installLoading ? 'Refreshing...' : 'Refresh'}
+                </button>
+              </div>
 
-            <div className="table-wrap">
-              <table className="responsive-table">
-                <thead>
-                  <tr>
-                    <th>Shop / App</th>
-                    <th>Device / License</th>
-                    <th>Plan</th>
-                    <th>Status</th>
-                    <th>Version</th>
-                    <th>Last Event</th>
-                    <th>Validity</th>
-                    <th>Last Seen</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {installations.length === 0 ? (
+              <div className="table-wrap">
+                <table className="responsive-table">
+                  <thead>
                     <tr>
-                      <td colSpan={8} style={{ textAlign: 'center', padding: 32 }}>
-                        <span className="muted">
-                          {installLoading
-                            ? 'Loading client installations...'
-                            : 'No client installations recorded yet.'}
-                        </span>
-                      </td>
+                      <th>Shop / App</th>
+                      <th>Device ID</th>
+                      <th>Plan</th>
+                      <th>Status</th>
+                      <th>Validity</th>
+                      <th>Last Seen</th>
                     </tr>
-                  ) : (
-                    installations.map((inst) => {
-                      const statusUpper = (inst.status || 'UNACTIVATED').toUpperCase();
-                      const badgeClass =
-                        statusUpper === 'ACTIVE'
-                          ? 'badge-active'
-                          : statusUpper === 'EXPIRED'
-                            ? 'badge-expired'
-                            : 'badge-revoked';
-                      const osLabel = formatOsLabel(inst.os);
-                      const daysLeft = formatDaysRemaining(inst.expiry_date);
-                      const online = isRecentlyOnline(inst.last_seen_at);
-                      return (
-                        <tr key={`${inst.app_id}:${inst.device_id}`}>
-                          <td data-label="Shop / App">
-                            <div>
-                              <div className="cell-title">
-                                {inst.shop_name || <span className="muted">Unnamed Shop</span>}
-                              </div>
-                              <div
-                                className="sub-meta mono"
-                                title={`${inst.app_id}${inst.os ? ` • ${inst.os}` : ''}`}
-                              >
-                                {inst.app_id}
-                                {osLabel ? ` • ${osLabel}` : ''}
-                              </div>
-                            </div>
-                          </td>
-                          <td data-label="Device / License" className="nowrap">
-                            <div>
-                              <div className="mono">{inst.device_id}</div>
-                              {inst.license_id && (
-                                <div className="sub-meta mono">{inst.license_id}</div>
-                              )}
-                            </div>
-                          </td>
-                          <td data-label="Plan" className="nowrap">
-                            {inst.plan ? (
-                              <span className="badge badge-plan">{inst.plan}</span>
-                            ) : (
-                              <span className="muted">—</span>
-                            )}
-                          </td>
-                          <td data-label="Status" className="nowrap">
-                            <span className={`badge ${badgeClass}`}>{statusUpper}</span>
-                          </td>
-                          <td data-label="Version" className="mono nowrap">
-                            {inst.app_version ? `v${inst.app_version}` : '—'}
-                          </td>
-                          <td data-label="Last Event" className="nowrap">
-                            <span title={inst.last_event ?? undefined}>
-                              {formatEventLabel(inst.last_event)}
-                            </span>
-                          </td>
-                          <td
-                            data-label="Validity"
-                            title={`Activated: ${inst.activated_at || '—'}\nExpires: ${inst.expiry_date || '—'}`}
-                          >
-                            <div className="expiry-stack">
-                              <span>
-                                {formatShortDate(inst.activated_at)} →{' '}
-                                {formatShortDate(inst.expiry_date)}
-                              </span>
-                              {daysLeft && (
-                                <span className={`days-pill ${daysLeft.cls}`}>
-                                  {daysLeft.label}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td data-label="Last Seen" className="nowrap" title={inst.last_seen_at}>
-                            <span className="live-status">
-                              <span className={online ? 'live-dot' : 'live-dot-muted'} />
-                              {formatRelativeTime(inst.last_seen_at)}
-                            </span>
+                  </thead>
+                  <tbody>
+                    {installLoading && installations.length === 0 ? (
+                      [1, 2, 3].map((idx) => (
+                        <tr key={idx}>
+                          <td colSpan={6}>
+                            <div className="skeleton-line" style={{ width: '100%' }} />
                           </td>
                         </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-            <div
-              style={{
-                padding: '10px 16px',
-                borderTop: '1px solid var(--border)',
-                fontSize: '0.8rem',
-                color: 'var(--text-muted)',
-              }}
-            >
-              Showing {installations.length} of {installTotal} installations
-            </div>
-          </section>
-        </>
-      ) : (
-        <>
-      <section className="kpi-grid">
-        <div className="kpi-card">
-          <div className="kpi-label">Total Licenses</div>
-          <div className="kpi-value">{stats?.total ?? '—'}</div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Active</div>
-          <div className="kpi-value" style={{ color: '#6ee7b7' }}>
-            {stats?.active ?? '—'}
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Expiring ≤ 30d</div>
-          <div className="kpi-value" style={{ color: '#fcd34d' }}>
-            {stats?.expiringSoon ?? '—'}
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Expired</div>
-          <div className="kpi-value" style={{ color: '#fbbf24' }}>
-            {stats?.expired ?? '—'}
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Revoked</div>
-          <div className="kpi-value" style={{ color: '#fca5a5' }}>
-            {stats?.revoked ?? '—'}
-          </div>
-        </div>
-      </section>
+                      ))
+                    ) : installations.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: 'center', padding: 36 }}>
+                          <span className="muted">
+                            No client installations recorded yet.
+                          </span>
+                        </td>
+                      </tr>
+                    ) : (
+                      installations.map((inst) => {
+                        const statusUpper = (inst.status || 'UNACTIVATED').toUpperCase();
+                        const badgeClass =
+                          statusUpper === 'ACTIVE'
+                            ? 'badge-active'
+                            : statusUpper === 'EXPIRED'
+                              ? 'badge-expired'
+                              : 'badge-revoked';
+                        const daysLeft = formatDaysRemaining(inst.expiry_date);
+                        const online = isRecentlyOnline(inst.last_seen_at);
+                        return (
+                          <tr
+                            key={`${inst.app_id}:${inst.device_id}`}
+                            className="clickable-row"
+                            onClick={() => setInstallDetail(inst)}
+                          >
+                            <td data-label="Shop / App">
+                              <div>
+                                <div className="cell-title">
+                                  {inst.shop_name || (
+                                    <span className="muted">Unnamed Shop</span>
+                                  )}
+                                </div>
+                                <div className="tags-row">
+                                  <span className="tag tag-app">{inst.app_id}</span>
+                                </div>
+                              </div>
+                            </td>
+                            <td data-label="Device ID" className="mono nowrap">
+                              {inst.device_id}
+                            </td>
+                            <td data-label="Plan" className="nowrap">
+                              {inst.plan ? (
+                                <span className="badge badge-plan">{inst.plan}</span>
+                              ) : (
+                                <span className="muted">—</span>
+                              )}
+                            </td>
+                            <td data-label="Status" className="nowrap">
+                              <span className={`badge ${badgeClass}`}>
+                                {statusUpper}
+                              </span>
+                            </td>
+                            <td
+                              data-label="Validity"
+                              title={`Activated: ${inst.activated_at || '—'}\nExpires: ${inst.expiry_date || '—'}`}
+                            >
+                              <div className="expiry-stack">
+                                <span>{formatShortDate(inst.expiry_date)}</span>
+                                {daysLeft && (
+                                  <span className={`days-pill ${daysLeft.cls}`}>
+                                    {daysLeft.label}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td
+                              data-label="Last Seen"
+                              className="nowrap"
+                              title={inst.last_seen_at}
+                            >
+                              <span className="live-status">
+                                <span
+                                  className={online ? 'live-dot' : 'live-dot-muted'}
+                                />
+                                {formatRelativeTime(inst.last_seen_at)}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="panel-footer">
+                <span>
+                  Showing{' '}
+                  {installations.length === 0 ? 0 : installOffset + 1}–
+                  {installOffset + installations.length} of {installTotal}{' '}
+                  installations
+                </span>
+                <div className="pagination-controls">
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    disabled={installOffset === 0 || installLoading}
+                    onClick={() =>
+                      setInstallOffset((prev) => Math.max(0, prev - PAGE_SIZE))
+                    }
+                  >
+                    Back
+                  </button>
+                  <span>
+                    Page {Math.floor(installOffset / PAGE_SIZE) + 1} /{' '}
+                    {Math.max(1, Math.ceil(installTotal / PAGE_SIZE))}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    disabled={
+                      installOffset + PAGE_SIZE >= installTotal ||
+                      installLoading
+                    }
+                    onClick={() => setInstallOffset((prev) => prev + PAGE_SIZE)}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            </section>
+          </>
+        ) : (
+          <>
+            <section className="kpi-grid">
+              <div className="kpi-card">
+                <div className="kpi-top">
+                  <span className="kpi-label">Total Licenses</span>
+                  <span className="kpi-tag">All</span>
+                </div>
+                <div className="kpi-value">{stats?.total ?? '—'}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-top">
+                  <span className="kpi-label">Active</span>
+                  <span className="kpi-tag">Valid</span>
+                </div>
+                <div className="kpi-value" style={{ color: '#6ee7b7' }}>
+                  {stats?.active ?? '—'}
+                </div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-top">
+                  <span className="kpi-label">Expiring ≤ 30d</span>
+                  <span className="kpi-tag">Soon</span>
+                </div>
+                <div className="kpi-value" style={{ color: '#fcd34d' }}>
+                  {stats?.expiringSoon ?? '—'}
+                </div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-top">
+                  <span className="kpi-label">Expired</span>
+                  <span className="kpi-tag">Past</span>
+                </div>
+                <div className="kpi-value" style={{ color: '#fbbf24' }}>
+                  {stats?.expired ?? '—'}
+                </div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-top">
+                  <span className="kpi-label">Revoked</span>
+                  <span className="kpi-tag">Blocked</span>
+                </div>
+                <div className="kpi-value" style={{ color: '#fda4af' }}>
+                  {stats?.revoked ?? '—'}
+                </div>
+              </div>
+            </section>
 
       <section className="panel">
         <div className="toolbar">
           <input
             className="input search-input"
-            placeholder="Search by License ID, Customer, Device ID, App..."
+            placeholder="Search by License ID, Customer, Email, Device ID, App, Plan, Notes..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -818,17 +904,15 @@ export default function App() {
                 <th>License ID</th>
                 <th>Customer</th>
                 <th>App</th>
-                <th>Device ID</th>
                 <th>Plan</th>
                 <th>Expires</th>
                 <th>Status</th>
-                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {licenses.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: 32 }}>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: 32 }}>
                     <span className="muted">
                       {loading ? 'Loading licenses...' : 'No licenses found.'}
                     </span>
@@ -839,21 +923,19 @@ export default function App() {
                   const eff = getEffectiveStatus(lic);
                   const daysLeft = formatDaysRemaining(lic.exp);
                   return (
-                    <tr key={lic.lid}>
+                    <tr
+                      key={lic.lid}
+                      className="clickable-row"
+                      onClick={() => void openDetail(lic.lid)}
+                    >
                       <td data-label="License ID" className="mono nowrap">
                         {lic.lid}
                       </td>
                       <td data-label="Customer">
-                        <div>
-                          <div className="cell-title">{lic.cust}</div>
-                          {lic.email && <div className="sub-meta">{lic.email}</div>}
-                        </div>
+                        <div className="cell-title">{lic.cust}</div>
                       </td>
-                      <td data-label="App" className="mono nowrap">
-                        {lic.app}
-                      </td>
-                      <td data-label="Device ID" className="mono nowrap">
-                        {lic.dev}
+                      <td data-label="App" className="nowrap">
+                        <span className="tag tag-app">{lic.app}</span>
                       </td>
                       <td data-label="Plan" className="nowrap">
                         <span className="badge badge-plan">{lic.plan}</span>
@@ -881,75 +963,6 @@ export default function App() {
                           {eff}
                         </span>
                       </td>
-                      <td data-label="Actions">
-                        {(() => {
-                          const reply = buildClientReply(lic);
-                          return (
-                            <div className="table-actions">
-                              <button
-                                type="button"
-                                className="btn btn-xs"
-                                onClick={() => void openDetail(lic.lid)}
-                              >
-                                Bundle
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-xs"
-                                onClick={() => setRenewTarget(lic)}
-                              >
-                                Renew
-                              </button>
-                              <a
-                                className="btn btn-primary btn-xs"
-                                href={reply.gmailHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title="Downloads .lic.json & opens Gmail compose"
-                                onClick={() => downloadBundleFile(lic)}
-                              >
-                                Gmail
-                              </a>
-                              <a
-                                className="btn btn-xs btn-whatsapp"
-                                href={reply.whatsappHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title="Downloads .lic.json & opens WhatsApp"
-                                onClick={() => downloadBundleFile(lic)}
-                              >
-                                WhatsApp
-                              </a>
-                              {lic.status === 'ACTIVE' ? (
-                                <button
-                                  type="button"
-                                  className="btn btn-xs btn-danger"
-                                  onClick={() => setRevokeTarget(lic)}
-                                >
-                                  Revoke
-                                </button>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="btn btn-xs"
-                                    onClick={() => setReactivateTarget(lic)}
-                                  >
-                                    Reactivate
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-xs btn-danger"
-                                    onClick={() => setDeleteTarget(lic)}
-                                  >
-                                    Delete
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          );
-                        })()}
-                      </td>
                     </tr>
                   );
                 })
@@ -957,45 +970,36 @@ export default function App() {
             </tbody>
           </table>
         </div>
-        <div
-          style={{
-            padding: '10px 16px',
-            borderTop: '1px solid var(--border)',
-            fontSize: '0.8rem',
-            color: 'var(--text-muted)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
+        <div className="panel-footer">
           <span>
             Showing {licenses.length === 0 ? 0 : offset + 1}–{offset + licenses.length} of {total} licenses
           </span>
-          {total > PAGE_SIZE && (
-            <div className="actions-row">
-              <button
-                type="button"
-                className="btn btn-xs"
-                disabled={offset === 0 || loading}
-                onClick={() => setOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                className="btn btn-xs"
-                disabled={offset + PAGE_SIZE >= total || loading}
-                onClick={() => setOffset((prev) => prev + PAGE_SIZE)}
-              >
-                Next
-              </button>
-            </div>
-          )}
+          <div className="pagination-controls">
+            <button
+              type="button"
+              className="btn btn-xs"
+              disabled={offset === 0 || loading}
+              onClick={() => setOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
+            >
+              Back
+            </button>
+            <span>
+              Page {Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(total / PAGE_SIZE))}
+            </span>
+            <button
+              type="button"
+              className="btn btn-xs"
+              disabled={offset + PAGE_SIZE >= total || loading}
+              onClick={() => setOffset((prev) => prev + PAGE_SIZE)}
+            >
+              Next
+            </button>
+          </div>
         </div>
       </section>
         </>
       )}
+      </main>
 
       {showIssueModal && client && (
         <IssueLicenseModal
@@ -1081,6 +1085,33 @@ export default function App() {
           license={detailData.license}
           events={detailData.events}
           onClose={() => setDetailData(null)}
+          onRenew={() => {
+            const target = detailData.license;
+            setDetailData(null);
+            setRenewTarget(target);
+          }}
+          onRevoke={() => {
+            const target = detailData.license;
+            setDetailData(null);
+            setRevokeTarget(target);
+          }}
+          onReactivate={() => {
+            const target = detailData.license;
+            setDetailData(null);
+            setReactivateTarget(target);
+          }}
+          onDelete={() => {
+            const target = detailData.license;
+            setDetailData(null);
+            setDeleteTarget(target);
+          }}
+        />
+      )}
+
+      {installDetail && (
+        <InstallationDetailModal
+          installation={installDetail}
+          onClose={() => setInstallDetail(null)}
         />
       )}
 
@@ -1419,109 +1450,361 @@ function LicenseDetailModal({
   license,
   events,
   onClose,
+  onRenew,
+  onRevoke,
+  onReactivate,
+  onDelete,
 }: {
   license: LicenseRecord;
   events: LicenseEventRecord[];
   onClose: () => void;
+  onRenew: () => void;
+  onRevoke: () => void;
+  onReactivate: () => void;
+  onDelete: () => void;
 }) {
-  const { bundleJson, clientReplyText, mailtoHref, gmailHref, whatsappHref } =
+  const [modalTab, setModalTab] = useState<'overview' | 'bundle' | 'audit'>(
+    'overview',
+  );
+  const { bundleJson, clientReplyText, gmailHref, whatsappHref } =
     buildClientReply(license);
+  const eff = getEffectiveStatus(license);
+  const daysLeft = formatDaysRemaining(license.exp);
+  const isExpPassed = Date.parse(license.exp) < Date.now();
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>
-            <span className="mono">{license.lid}</span> — {license.cust}
-          </h2>
+          <div className="brand-title-row">
+            <h2>
+              <span className="mono">{license.lid}</span> — {license.cust}
+            </h2>
+            <span
+              className={`badge ${
+                eff === 'ACTIVE'
+                  ? 'badge-active'
+                  : eff === 'EXPIRED'
+                    ? 'badge-expired'
+                    : 'badge-revoked'
+              }`}
+            >
+              {eff}
+            </span>
+          </div>
           <button type="button" className="btn btn-sm" onClick={onClose}>
             Close
           </button>
         </div>
 
-        <div className="field">
-          <div className="code-header">
-            <span>Send License Reply (auto-downloads {license.lid}.lic.json to attach)</span>
-            <CopyButton text={clientReplyText} label="Copy Full Reply" />
-          </div>
-          <div className="actions-row">
-            <a
-              className="btn btn-primary btn-sm"
-              href={gmailHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ textDecoration: 'none' }}
-              onClick={() => downloadBundleFile(license)}
-            >
-              Send via Gmail
-            </a>
-            <a
-              className="btn btn-sm"
-              href={mailtoHref}
-              style={{ textDecoration: 'none' }}
-              onClick={() => downloadBundleFile(license)}
-            >
-              Open Mail App
-            </a>
-            <a
-              className="btn btn-sm btn-whatsapp"
-              href={whatsappHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ textDecoration: 'none' }}
-              onClick={() => downloadBundleFile(license)}
-            >
-              Send via WhatsApp
-            </a>
-          </div>
+        <div className="modal-tabs">
+          <button
+            type="button"
+            className={`modal-tab-btn${modalTab === 'overview' ? ' active' : ''}`}
+            onClick={() => setModalTab('overview')}
+          >
+            Overview & Actions
+          </button>
+          <button
+            type="button"
+            className={`modal-tab-btn${modalTab === 'bundle' ? ' active' : ''}`}
+            onClick={() => setModalTab('bundle')}
+          >
+            Bundle & Crypto
+          </button>
+          <button
+            type="button"
+            className={`modal-tab-btn${modalTab === 'audit' ? ' active' : ''}`}
+            onClick={() => setModalTab('audit')}
+          >
+            Audit Trail
+            <span className="tab-count">{events.length}</span>
+          </button>
         </div>
 
-        <div className="field">
-          <div className="code-header">
-            <span>Combined Bundle JSON (1-Paste Format)</span>
-            <div className="actions-row">
-              <CopyButton text={bundleJson} label="Copy Bundle" />
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => downloadBundleFile(license)}
-              >
-                Download .lic.json
-              </button>
+        {modalTab === 'overview' && (
+          <>
+            <div className="detail-grid">
+              <div>
+                <div className="detail-item-label">Application</div>
+                <div className="detail-item-value" style={{ marginTop: 4 }}>
+                  <span className="tag tag-app">{license.app}</span>
+                </div>
+              </div>
+              <div>
+                <div className="detail-item-label">Device ID</div>
+                <div className="detail-item-value mono">{license.dev}</div>
+              </div>
+              <div>
+                <div className="detail-item-label">Plan</div>
+                <div className="detail-item-value" style={{ marginTop: 4 }}>
+                  <span className="badge badge-plan">{license.plan}</span>
+                </div>
+              </div>
+              <div>
+                <div className="detail-item-label">Validity</div>
+                <div className="detail-item-value">
+                  <div>
+                    {formatShortDate(license.iat)} → {formatShortDate(license.exp)}
+                  </div>
+                  {eff !== 'REVOKED' && daysLeft && (
+                    <span
+                      className={`days-pill ${daysLeft.cls}`}
+                      style={{ marginTop: 4 }}
+                    >
+                      {daysLeft.label}
+                    </span>
+                  )}
+                </div>
+              </div>
+              {license.email && (
+                <div>
+                  <div className="detail-item-label">Customer Email</div>
+                  <div className="detail-item-value">{license.email}</div>
+                </div>
+              )}
+              {license.notes && (
+                <div>
+                  <div className="detail-item-label">Notes</div>
+                  <div className="detail-item-value">{license.notes}</div>
+                </div>
+              )}
+              {license.revoke_reason && (
+                <div>
+                  <div className="detail-item-label">Revoke Reason</div>
+                  <div className="detail-item-value">{license.revoke_reason}</div>
+                </div>
+              )}
             </div>
-          </div>
-          <div className="code-box">{bundleJson}</div>
-        </div>
 
-        <div className="field">
-          <div className="code-header">
-            <span>Compact Payload (UTF-8 Minified JSON)</span>
-            <CopyButton text={license.payload} label="Copy Payload" />
-          </div>
-          <div className="code-box">{license.payload}</div>
-        </div>
-
-        <div className="field">
-          <div className="code-header">
-            <span>Ed25519 Signature (Base64)</span>
-            <CopyButton text={license.sig} label="Copy Sig" />
-          </div>
-          <div className="code-box">{license.sig}</div>
-        </div>
-
-        {events.length > 0 && (
-          <div className="field" style={{ marginTop: 18 }}>
-            <label>Audit Trail</label>
-            <div className="code-box">
-              {events
-                .map(
-                  (ev) =>
-                    `[${ev.created_at}] ${ev.event_type}${ev.details ? ` — ${ev.details}` : ''}`,
-                )
-                .join('\n')}
+            <div className="modal-section-card">
+              <div className="modal-section-title">
+                <span>License Lifecycle</span>
+                {license.status === 'REVOKED' && isExpPassed && (
+                  <span className="muted" style={{ textTransform: 'none', fontWeight: 500 }}>
+                    Expired — renew to restore access
+                  </span>
+                )}
+              </div>
+              <div className="actions-row">
+                <button
+                  type="button"
+                  className={`btn btn-sm${license.status === 'REVOKED' && isExpPassed ? ' btn-primary' : ''}`}
+                  onClick={onRenew}
+                >
+                  Renew
+                </button>
+                {license.status === 'ACTIVE' ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={onRevoke}
+                  >
+                    Revoke
+                  </button>
+                ) : (
+                  <>
+                    {!isExpPassed && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={onReactivate}
+                      >
+                        Reactivate
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      onClick={onDelete}
+                    >
+                      Delete
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
+
+            <div className="modal-section-card" style={{ marginBottom: 0 }}>
+              <div className="modal-section-title">
+                <span>Send License Reply (auto-downloads {license.lid}.lic.json)</span>
+                <CopyButton text={clientReplyText} label="Copy Email" />
+              </div>
+              <div className="actions-row">
+                <a
+                  className="btn btn-primary btn-sm"
+                  href={gmailHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ textDecoration: 'none' }}
+                  onClick={() => downloadBundleFile(license)}
+                >
+                  Send via Gmail
+                </a>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => downloadBundleFile(license)}
+                >
+                  Download .lic.json
+                </button>
+                <a
+                  className="btn btn-sm btn-whatsapp"
+                  href={whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ textDecoration: 'none' }}
+                  onClick={() => downloadBundleFile(license)}
+                >
+                  Send via WhatsApp
+                </a>
+              </div>
+            </div>
+          </>
+        )}
+
+        {modalTab === 'bundle' && (
+          <>
+            <div className="field">
+              <div className="code-header">
+                <span>Combined Bundle JSON (1-Paste Format)</span>
+                <CopyButton text={bundleJson} label="Copy Bundle" />
+              </div>
+              <div className="code-box">{bundleJson}</div>
+            </div>
+
+            <div className="field">
+              <div className="code-header">
+                <span>Compact Payload (UTF-8 Minified JSON)</span>
+                <CopyButton text={license.payload} label="Copy Payload" />
+              </div>
+              <div className="code-box">{license.payload}</div>
+            </div>
+
+            <div className="field" style={{ marginBottom: 0 }}>
+              <div className="code-header">
+                <span>Ed25519 Signature (Base64)</span>
+                <CopyButton text={license.sig} label="Copy Sig" />
+              </div>
+              <div className="code-box">{license.sig}</div>
+            </div>
+          </>
+        )}
+
+        {modalTab === 'audit' && (
+          <div className="timeline-list">
+            {events.length === 0 ? (
+              <div className="muted" style={{ textAlign: 'center', padding: 20 }}>
+                No audit events recorded yet.
+              </div>
+            ) : (
+              events.map((ev) => (
+                <div key={ev.id} className="timeline-item">
+                  <div className="timeline-head">
+                    <span
+                      className={`badge ${
+                        ev.event_type === 'REVOKED'
+                          ? 'badge-revoked'
+                          : ev.event_type === 'ISSUED' ||
+                              ev.event_type === 'REACTIVATED'
+                            ? 'badge-active'
+                            : 'badge-plan'
+                      }`}
+                    >
+                      {ev.event_type}
+                    </span>
+                    <span className="muted mono" style={{ fontSize: '0.74rem' }}>
+                      {ev.created_at}
+                    </span>
+                  </div>
+                  {ev.details && (
+                    <div className="timeline-details mono">{ev.details}</div>
+                  )}
+                </div>
+              ))
+            )}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+function InstallationDetailModal({
+  installation,
+  onClose,
+}: {
+  installation: ClientInstallationRecord;
+  onClose: () => void;
+}) {
+  const statusUpper = (installation.status || 'UNACTIVATED').toUpperCase();
+  const osLabel = formatOsLabel(installation.os);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>{installation.shop_name || 'Client Installation'}</h2>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        <div className="detail-grid">
+          <div>
+            <div className="detail-item-label">App ID</div>
+            <div className="detail-item-value mono">{installation.app_id}</div>
+          </div>
+          <div>
+            <div className="detail-item-label">Device ID</div>
+            <div className="detail-item-value mono">{installation.device_id}</div>
+          </div>
+          <div>
+            <div className="detail-item-label">License ID</div>
+            <div className="detail-item-value mono">
+              {installation.license_id || '—'}
+            </div>
+          </div>
+          <div>
+            <div className="detail-item-label">Plan / Status</div>
+            <div className="detail-item-value">
+              {installation.plan || '—'} • {statusUpper}
+            </div>
+          </div>
+          <div>
+            <div className="detail-item-label">App Version</div>
+            <div className="detail-item-value mono">
+              {installation.app_version ? `v${installation.app_version}` : '—'}
+            </div>
+          </div>
+          <div>
+            <div className="detail-item-label">Last Event</div>
+            <div className="detail-item-value">
+              {formatEventLabel(installation.last_event)}
+            </div>
+          </div>
+          <div>
+            <div className="detail-item-label">Activated → Expires</div>
+            <div className="detail-item-value">
+              {formatShortDate(installation.activated_at)} →{' '}
+              {formatShortDate(installation.expiry_date)}
+            </div>
+          </div>
+          <div>
+            <div className="detail-item-label">OS</div>
+            <div className="detail-item-value" title={installation.os ?? undefined}>
+              {osLabel || '—'}
+            </div>
+          </div>
+          <div>
+            <div className="detail-item-label">Last Seen</div>
+            <div
+              className="detail-item-value"
+              title={installation.last_seen_at}
+            >
+              {formatRelativeTime(installation.last_seen_at)}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

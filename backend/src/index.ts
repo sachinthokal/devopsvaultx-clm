@@ -339,9 +339,11 @@ export default {
         const bindings: unknown[] = [];
 
         if (q) {
-          where.push(`(lid LIKE ? OR cust LIKE ? OR dev LIKE ? OR app LIKE ? OR email LIKE ?)`);
+          where.push(
+            `(lid LIKE ? OR cust LIKE ? OR dev LIKE ? OR app LIKE ? OR COALESCE(email, '') LIKE ? OR plan LIKE ? OR COALESCE(notes, '') LIKE ? OR status LIKE ?)`,
+          );
           const like = `%${q}%`;
-          bindings.push(like, like, like, like, like);
+          bindings.push(like, like, like, like, like, like, like, like);
         }
         if (appFilter) {
           where.push(`app = ?`);
@@ -705,6 +707,12 @@ export default {
             .bind(nowIso, reason, nowIso, lid)
             .run();
 
+          await env.DB.prepare(
+            `UPDATE client_installations SET status = 'REVOKED' WHERE license_id = ?`,
+          )
+            .bind(lid)
+            .run();
+
           await recordEvent(env.DB, lid, 'REVOKED', { reason }, nowIso);
 
           const updated = await env.DB.prepare(
@@ -724,6 +732,12 @@ export default {
             `UPDATE licenses SET status = 'ACTIVE', revoked_at = NULL, revoke_reason = NULL, updated_at = ? WHERE lid = ?`,
           )
             .bind(nowIso, lid)
+            .run();
+
+          await env.DB.prepare(
+            `UPDATE client_installations SET status = 'ACTIVE' WHERE license_id = ?`,
+          )
+            .bind(lid)
             .run();
 
           await recordEvent(env.DB, lid, 'REACTIVATED', {}, nowIso);

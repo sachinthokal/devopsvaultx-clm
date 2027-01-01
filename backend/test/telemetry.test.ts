@@ -4,7 +4,9 @@ import test from 'node:test';
 import worker from '../src/index.ts';
 import type { ClientInstallationRecord, Env } from '../src/types.ts';
 
-function createTelemetryDb() {
+function createTelemetryDb(
+  licensesMap: Record<string, { status: string; revoke_reason: string | null }> = {},
+) {
   const rows = new Map<string, ClientInstallationRecord>();
   let nextId = 1;
 
@@ -14,6 +16,10 @@ function createTelemetryDb() {
         bind(...args: unknown[]) {
           return {
             async first<T>() {
+              if (sql.includes('FROM licenses WHERE lid = ?')) {
+                const lid = String(args[0] ?? '');
+                return (licensesMap[lid] as T | undefined) ?? null;
+              }
               if (sql.includes('SELECT id FROM client_installations')) {
                 const deviceId = String(args[0] ?? '');
                 const appId = String(args[1] ?? '');
@@ -182,14 +188,16 @@ function createTelemetryDb() {
   return db as unknown as D1Database;
 }
 
-function createEnv(): Env {
+function createEnv(
+  licensesMap: Record<string, { status: string; revoke_reason: string | null }> = {},
+): Env {
   const { privateKey } = generateKeyPairSync('ed25519');
   const pkcs8B64 = Buffer.from(
     privateKey.export({ format: 'der', type: 'pkcs8' }),
   ).toString('base64');
 
   return {
-    DB: createTelemetryDb(),
+    DB: createTelemetryDb(licensesMap),
     ED25519_PRIVATE_KEY: pkcs8B64,
     ADMIN_TOKEN: 'telemetry-test-admin-token',
     GITHUB_PAT: 'ghp_test',
@@ -233,7 +241,7 @@ test('POST /api/telemetry/heartbeat validates input and upserts without auth, th
     env,
   );
   assert.equal(hb1.status, 200);
-  assert.deepEqual(await hb1.json(), { ok: true });
+  assert.equal(((await hb1.json()) as { ok: boolean }).ok, true);
 
   // 3. Upsert same (appId, deviceId) with updated version & event
   const hb2 = await worker.fetch(
@@ -403,4 +411,50 @@ test('Telemetry deduplicates UNACTIVATED default-appId rows when device activate
   assert.equal(body.total, 1);
   assert.equal(body.items[0]?.app_id, 'swami-pp');
   assert.equal(body.items[0]?.status, 'ACTIVE');
+});
+
+test('POST /api/telemetry/heartbeat reports REVOKED status and prevents client from overwriting REVOKED', async () => {
+  const env = createEnv({
+    'LIC-2027-0001': { status: 'REVOKED', revoke_reason: 'Payment overdue' },
+  });
+
+  const hbRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/telemetry/heartbeat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        appId: 'swami-pp',
+        appVersion: '1.0.7',
+        deviceId: 'DVXCLM-C79-E234',
+        shopName: 'Swami',
+        licenseId: 'LIC-2027-0001',
+        plan: 'TRIAL_14D',
+        status: 'ACTIVE',
+        event: 'APP_HEARTBEAT',
+      }),
+    }),
+    env,
+  );
+  assert.equal(hbRes.status, 200);
+  assert.deepEqual(await hbRes.json(), {
+    ok: true,
+    valid: false,
+    revoked: true,
+    licenseStatus: 'REVOKED',
+    revokeReason: 'Payment overdue',
+  });
+
+  const listRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/admin/installations?status=REVOKED', {
+      headers: { Authorization: `Bearer ${env.ADMIN_TOKEN}` },
+    }),
+    env,
+  );
+  assert.equal(listRes.status, 200);
+  const body = (await listRes.json()) as {
+    items: ClientInstallationRecord[];
+    total: number;
+  };
+  assert.equal(body.items.length, 1);
+  assert.equal(body.items[0]?.status, 'REVOKED');
 });
