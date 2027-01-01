@@ -14,6 +14,17 @@ function createTelemetryDb() {
         bind(...args: unknown[]) {
           return {
             async first<T>() {
+              if (sql.includes('SELECT id FROM client_installations')) {
+                const deviceId = String(args[0] ?? '');
+                const appId = String(args[1] ?? '');
+                const match = Array.from(rows.values()).find(
+                  (r) =>
+                    r.device_id === deviceId &&
+                    r.app_id !== appId &&
+                    (r.status ?? '').toUpperCase() === 'ACTIVE',
+                );
+                return (match ? { id: match.id } : null) as T | null;
+              }
               if (sql.includes('SELECT COUNT(*) AS total FROM client_installations')) {
                 return { total: rows.size } as T;
               }
@@ -71,6 +82,29 @@ function createTelemetryDb() {
               return { results: [] as T[] };
             },
             async run() {
+              if (sql.startsWith('UPDATE client_installations SET last_seen_at')) {
+                const [lastSeenAt, id] = args as [string, number];
+                for (const [k, v] of rows.entries()) {
+                  if (v.id === id) {
+                    rows.set(k, { ...v, last_seen_at: lastSeenAt });
+                  }
+                }
+                return { success: true };
+              }
+              if (sql.startsWith('DELETE FROM client_installations')) {
+                const [deviceId, appId] = args as [string, string];
+                for (const [k, v] of rows.entries()) {
+                  const statusUpper = (v.status ?? 'UNACTIVATED').toUpperCase();
+                  if (
+                    v.device_id === deviceId &&
+                    v.app_id !== appId &&
+                    (v.license_id === null || statusUpper === 'UNACTIVATED')
+                  ) {
+                    rows.delete(k);
+                  }
+                }
+                return { success: true };
+              }
               if (sql.startsWith('INSERT INTO client_installations')) {
                 const [
                   appId,
@@ -292,4 +326,81 @@ test('POST /api/telemetry/heartbeat validates input and upserts without auth, th
   };
   assert.equal(filtered.items.length, 1);
   assert.equal(filtered.items[0]?.device_id, 'DVXCLM-A1B-2C3D');
+});
+
+test('Telemetry deduplicates UNACTIVATED default-appId rows when device activates with custom appId', async () => {
+  const env = createEnv();
+
+  // 1. Pre-activation heartbeat with default appId
+  const preRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/telemetry/heartbeat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        appId: 'retail-pos',
+        appVersion: '1.0.7',
+        deviceId: 'DVXCLM-C79-E234',
+        status: 'UNACTIVATED',
+        event: 'APP_HEARTBEAT',
+        os: 'Windows 10',
+      }),
+    }),
+    env,
+  );
+  assert.equal(preRes.status, 200);
+
+  // 2. Post-activation heartbeat with licensed shop appId
+  const actRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/telemetry/heartbeat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        appId: 'swami-pp',
+        appVersion: '1.0.7',
+        deviceId: 'DVXCLM-C79-E234',
+        shopName: 'Swami',
+        licenseId: 'LIC-2027-0001',
+        plan: 'TRIAL_14D',
+        status: 'ACTIVE',
+        activatedAt: '2027-01-01T00:00:00Z',
+        expiryDate: '2027-01-15T00:00:00Z',
+        event: 'LICENSE_ACTIVATED',
+        os: 'Windows 10',
+      }),
+    }),
+    env,
+  );
+  assert.equal(actRes.status, 200);
+
+  // 3. Stale UNACTIVATED heartbeat for same device should not recreate duplicate
+  const staleRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/telemetry/heartbeat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        appId: 'retail-pos',
+        appVersion: '1.0.7',
+        deviceId: 'DVXCLM-C79-E234',
+        status: 'UNACTIVATED',
+        event: 'APP_HEARTBEAT',
+      }),
+    }),
+    env,
+  );
+  assert.equal(staleRes.status, 200);
+
+  const listRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/admin/installations', {
+      headers: { Authorization: `Bearer ${env.ADMIN_TOKEN}` },
+    }),
+    env,
+  );
+  assert.equal(listRes.status, 200);
+  const body = (await listRes.json()) as {
+    items: ClientInstallationRecord[];
+    total: number;
+  };
+  assert.equal(body.total, 1);
+  assert.equal(body.items[0]?.app_id, 'swami-pp');
+  assert.equal(body.items[0]?.status, 'ACTIVE');
 });

@@ -124,6 +124,27 @@ export async function handleTelemetryHeartbeat(
   const nowIso = formatUtcIsoSeconds(new Date());
 
   try {
+    const isUnactivatedHeartbeat = !licenseId && status === 'UNACTIVATED';
+
+    if (isUnactivatedHeartbeat) {
+      const existingActive = await env.DB.prepare(
+        `SELECT id FROM client_installations
+         WHERE device_id = ? AND app_id != ? AND UPPER(COALESCE(status, '')) = 'ACTIVE'
+         LIMIT 1`,
+      )
+        .bind(deviceId, appId)
+        .first<{ id: number }>();
+
+      if (existingActive) {
+        await env.DB.prepare(
+          `UPDATE client_installations SET last_seen_at = ? WHERE id = ?`,
+        )
+          .bind(nowIso, existingActive.id)
+          .run();
+        return jsonResponse({ ok: true }, 200, corsHeaders);
+      }
+    }
+
     await env.DB.prepare(
       `INSERT INTO client_installations (
         app_id, device_id, shop_name, app_version, license_id, plan, status,
@@ -157,6 +178,16 @@ export async function handleTelemetryHeartbeat(
         nowIso,
       )
       .run();
+
+    if (status === 'ACTIVE' || Boolean(licenseId)) {
+      await env.DB.prepare(
+        `DELETE FROM client_installations
+         WHERE device_id = ? AND app_id != ?
+           AND (license_id IS NULL OR UPPER(COALESCE(status, 'UNACTIVATED')) = 'UNACTIVATED')`,
+      )
+        .bind(deviceId, appId)
+        .run();
+    }
 
     return jsonResponse({ ok: true }, 200, corsHeaders);
   } catch (err) {
