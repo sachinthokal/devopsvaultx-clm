@@ -31,7 +31,9 @@
 | :--- | :--- |
 | **Offline-First Verification** | Client apps validate licenses locally using an embedded Ed25519 public key — no internet required at runtime. |
 | **Hardware Binding** | Binds licenses to unique client device fingerprints with optional wildcard support when explicitly authorized. |
-| **Full Lifecycle Control** | Issue, renew, revoke, reactivate, and audit licenses from a fast, responsive Admin Portal. |
+| **Full Lifecycle Control** | Issue, renew, revoke, reactivate, and audit licenses from a full-screen Obsidian-Glass Admin Portal. |
+| **Dynamic Plans & Offers** | Create and customize subscription tiers, launch specials, discounts, and festival offers without redeploying client apps. |
+| **Live Client Telemetry** | Monitor connected desktop installations, active versions, and enforce license revocation online in real time. |
 | **1-Click Activation Bundles** | Generates compact signed payloads and downloadable `.lic.json` bundles for frictionless customer onboarding. |
 | **Immutable Audit Trail** | Tracks every issuance, renewal, revocation, and reactivation event with UTC timestamps. |
 | **Zero Runtime Dependencies** | Edge backend built on pure TypeScript and native Web Crypto APIs for minimal latency and zero cold-start bloat. |
@@ -50,7 +52,9 @@ flowchart LR
 
 ---
 
-## 📦 Supported License Tiers
+## 📦 License Tiers
+
+Built-in default tiers (with full support for custom durations, launch plans, and promotional offers):
 
 | Tier | Duration | Typical Use Case |
 | :--- | :---: | :--- |
