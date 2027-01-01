@@ -987,7 +987,7 @@ tbody tr.clickable-row:hover td {
 }
 
 .modal-lg {
-  max-width: 1040px;
+  max-width: 1220px;
 }
 
 .modal-header {
@@ -1006,53 +1006,27 @@ tbody tr.clickable-row:hover td {
   font-weight: 700;
 }
 
-/* Plans Carousel Slider (Zero Scrollbars) */
+/* Plans Grid (Compact 5-col = 10 cards in 2 rows, invisible vertical scroll) */
 .plans-carousel-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
   animation: fadeSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.plans-slider-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
+@media (max-width: 1100px) {
+  .plans-carousel-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
-.slider-dots {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.slider-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  border: none;
-  padding: 0;
-  background: rgba(148, 163, 184, 0.3);
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-
-.slider-dot.active {
-  width: 22px;
-  background: var(--accent-bright);
-}
-
-@media (max-width: 1023px) {
+@media (max-width: 760px) {
   .plans-carousel-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 500px) {
   .plans-carousel-grid {
     grid-template-columns: 1fr;
   }
@@ -1063,12 +1037,12 @@ tbody tr.clickable-row:hover td {
   overflow: hidden;
   background: rgba(15, 23, 42, 0.86);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 16px;
+  border-radius: 12px;
+  padding: 12px 13px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
   transition:
     transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
     border-color 0.2s ease,
@@ -1077,6 +1051,18 @@ tbody tr.clickable-row:hover td {
 
 .plan-card:hover {
   transform: translateY(-3px);
+}
+
+.plan-card .badge,
+.plan-card .offer-badge,
+.plan-card .plan-discount-pill {
+  font-size: 0.62rem;
+  padding: 1px 6px;
+}
+
+.plan-card .btn-xs {
+  font-size: 0.66rem;
+  padding: 2px 6px;
 }
 
 .plan-accent-indigo {
@@ -1153,7 +1139,7 @@ tbody tr.clickable-row:hover td {
 }
 
 .plan-price {
-  font-size: 1.5rem;
+  font-size: 1.25rem;
   font-weight: 800;
   letter-spacing: -0.02em;
 }

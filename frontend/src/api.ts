@@ -228,6 +228,7 @@ export class ApiClient {
   updatePlan(
     planId: string,
     body: {
+      planId?: string;
       label?: string;
       days?: number;
       priceInr?: number;

@@ -674,7 +674,7 @@ export default function App() {
                 <table className="responsive-table">
                   <thead>
                     <tr>
-                      <th>Shop / App</th>
+                      <th>Shop Name</th>
                       <th>Device ID</th>
                       <th>Plan</th>
                       <th>Status</th>
@@ -716,16 +716,11 @@ export default function App() {
                             className="clickable-row"
                             onClick={() => setInstallDetail(inst)}
                           >
-                            <td data-label="Shop / App">
-                              <div>
-                                <div className="cell-title">
-                                  {inst.shop_name || (
-                                    <span className="muted">Unnamed Shop</span>
-                                  )}
-                                </div>
-                                <div className="tags-row">
-                                  <span className="tag tag-app">{inst.app_id}</span>
-                                </div>
+                            <td data-label="Shop Name">
+                              <div className="cell-title" style={{ textTransform: 'uppercase' }}>
+                                {inst.shop_name || (
+                                  <span className="muted">Unnamed Shop</span>
+                                )}
                               </div>
                             </td>
                             <td data-label="Device ID" className="mono nowrap">
@@ -745,9 +740,10 @@ export default function App() {
                             </td>
                             <td
                               data-label="Validity"
+                              className="nowrap"
                               title={`Activated: ${inst.activated_at || '—'}\nExpires: ${inst.expiry_date || '—'}`}
                             >
-                              <div className="expiry-stack">
+                              <div className="actions-row" style={{ gap: 8 }}>
                                 <span>{formatShortDate(inst.expiry_date)}</span>
                                 {daysLeft && (
                                   <span className={`days-pill ${daysLeft.cls}`}>
@@ -950,7 +946,7 @@ export default function App() {
                         <span className="badge badge-plan">{lic.plan}</span>
                       </td>
                       <td data-label="Expires" className="nowrap" title={lic.exp}>
-                        <div className="expiry-stack">
+                        <div className="actions-row" style={{ gap: 8 }}>
                           <span>{formatShortDate(lic.exp)}</span>
                           {eff !== 'REVOKED' && daysLeft && (
                             <span className={`days-pill ${daysLeft.cls}`}>
@@ -1682,70 +1678,133 @@ function InstallationDetailModal({
   onClose: () => void;
 }) {
   const statusUpper = (installation.status || 'UNACTIVATED').toUpperCase();
+  const badgeClass =
+    statusUpper === 'ACTIVE'
+      ? 'badge-active'
+      : statusUpper === 'EXPIRED'
+        ? 'badge-expired'
+        : 'badge-revoked';
   const osLabel = formatOsLabel(installation.os);
+  const daysLeft = formatDaysRemaining(installation.expiry_date);
+  const online = isRecentlyOnline(installation.last_seen_at);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal"
+        style={{ maxWidth: 620 }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
-          <h2>{installation.shop_name || 'Client Installation'}</h2>
+          <div className="brand-title-row">
+            <h2 style={{ textTransform: 'uppercase' }}>
+              {installation.shop_name || 'Client Installation'}
+            </h2>
+            <span className={`badge ${badgeClass}`}>{statusUpper}</span>
+          </div>
           <button type="button" className="btn btn-sm" onClick={onClose}>
             Close
           </button>
         </div>
 
-        <div className="detail-grid">
+        <div
+          className="plan-preview-bar"
+          style={{ marginBottom: 14, justifyContent: 'space-between' }}
+        >
+          <span className="muted">DVX-ONE-CODE</span>
+          <div className="actions-row" style={{ gap: 8 }}>
+            <strong className="mono" style={{ fontSize: '0.88rem' }}>
+              {installation.license_id || 'Not Activated'}
+            </strong>
+            {installation.license_id && (
+              <CopyButton text={installation.license_id} label="Copy" />
+            )}
+          </div>
+        </div>
+
+        <div
+          className="detail-grid"
+          style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', marginBottom: 0 }}
+        >
           <div>
             <div className="detail-item-label">App ID</div>
-            <div className="detail-item-value mono">{installation.app_id}</div>
+            <div className="detail-item-value" style={{ marginTop: 4 }}>
+              <span className="tag tag-app">{installation.app_id}</span>
+            </div>
           </div>
           <div>
             <div className="detail-item-label">Device ID</div>
             <div className="detail-item-value mono">{installation.device_id}</div>
           </div>
           <div>
-            <div className="detail-item-label">License ID</div>
-            <div className="detail-item-value mono">
-              {installation.license_id || '—'}
-            </div>
-          </div>
-          <div>
-            <div className="detail-item-label">Plan / Status</div>
-            <div className="detail-item-value">
-              {installation.plan || '—'} • {statusUpper}
+            <div className="detail-item-label">Plan</div>
+            <div className="detail-item-value" style={{ marginTop: 4 }}>
+              {installation.plan ? (
+                <span className="badge badge-plan">{installation.plan}</span>
+              ) : (
+                <span className="muted">—</span>
+              )}
             </div>
           </div>
           <div>
             <div className="detail-item-label">App Version</div>
-            <div className="detail-item-value mono">
-              {installation.app_version ? `v${installation.app_version}` : '—'}
+            <div className="detail-item-value" style={{ marginTop: 4 }}>
+              {installation.app_version ? (
+                <span className="tag tag-version">v{installation.app_version}</span>
+              ) : (
+                <span className="muted">—</span>
+              )}
+            </div>
+          </div>
+          <div>
+            <div className="detail-item-label">Validity</div>
+            <div className="detail-item-value">
+              <div className="expiry-stack">
+                <span>
+                  {formatShortDate(installation.activated_at)} →{' '}
+                  {formatShortDate(installation.expiry_date)}
+                </span>
+                {daysLeft && statusUpper !== 'REVOKED' && (
+                  <span className={`days-pill ${daysLeft.cls}`}>
+                    {daysLeft.label}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           <div>
             <div className="detail-item-label">Last Event</div>
-            <div className="detail-item-value">
-              {formatEventLabel(installation.last_event)}
+            <div className="detail-item-value" style={{ marginTop: 4 }}>
+              <span className="tag tag-event">
+                {formatEventLabel(installation.last_event)}
+              </span>
             </div>
           </div>
           <div>
-            <div className="detail-item-label">Activated → Expires</div>
-            <div className="detail-item-value">
-              {formatShortDate(installation.activated_at)} →{' '}
-              {formatShortDate(installation.expiry_date)}
-            </div>
-          </div>
-          <div>
-            <div className="detail-item-label">OS</div>
-            <div className="detail-item-value" title={installation.os ?? undefined}>
-              {osLabel || '—'}
+            <div className="detail-item-label">Operating System</div>
+            <div
+              className="detail-item-value"
+              style={{ marginTop: 4 }}
+              title={installation.os ?? undefined}
+            >
+              {osLabel ? (
+                <span className="tag tag-os">{osLabel}</span>
+              ) : (
+                <span className="muted">—</span>
+              )}
             </div>
           </div>
           <div>
             <div className="detail-item-label">Last Seen</div>
             <div
               className="detail-item-value"
+              style={{ marginTop: 4 }}
               title={installation.last_seen_at}
             >
-              {formatRelativeTime(installation.last_seen_at)}
+              <span className="live-status">
+                <span className={online ? 'live-dot' : 'live-dot-muted'} />
+                {formatRelativeTime(installation.last_seen_at)}
+              </span>
             </div>
           </div>
         </div>
@@ -1909,30 +1968,6 @@ function PlansModal({
 }) {
   const [editingPlan, setEditingPlan] = useState<PlanRecord | null>(null);
   const [isCreating, setIsCreating] = useState(false);
-  const [slideIndex, setSlideIndex] = useState(0);
-  const [cardsPerSlide, setCardsPerSlide] = useState(() => {
-    if (typeof window === 'undefined') return 4;
-    if (window.innerWidth <= 640) return 1;
-    if (window.innerWidth <= 1023) return 2;
-    return 4;
-  });
-
-  useEffect(() => {
-    const updateCount = () => {
-      const next =
-        window.innerWidth <= 640 ? 1 : window.innerWidth <= 1023 ? 2 : 4;
-      setCardsPerSlide(next);
-    };
-    window.addEventListener('resize', updateCount);
-    return () => window.removeEventListener('resize', updateCount);
-  }, []);
-
-  const totalSlides = Math.max(1, Math.ceil(plans.length / cardsPerSlide));
-  const safeSlideIndex = Math.min(slideIndex, totalSlides - 1);
-  const visiblePlans = plans.slice(
-    safeSlideIndex * cardsPerSlide,
-    safeSlideIndex * cardsPerSlide + cardsPerSlide,
-  );
 
   const [planId, setPlanId] = useState('');
   const [label, setLabel] = useState('');
@@ -2043,7 +2078,10 @@ function PlansModal({
           ...payload,
         });
       } else if (editingPlan) {
-        await client.updatePlan(editingPlan.plan_id, payload);
+        await client.updatePlan(editingPlan.plan_id, {
+          planId: planId.trim().toUpperCase(),
+          ...payload,
+        });
       }
       setIsCreating(false);
       setEditingPlan(null);
@@ -2151,7 +2189,6 @@ function PlansModal({
                 <input
                   className="input mono"
                   required
-                  disabled={!isCreating}
                   placeholder="FESTIVAL_DIWALI"
                   value={planId}
                   onChange={(e) => setPlanId(e.target.value.toUpperCase())}
@@ -2289,125 +2326,75 @@ function PlansModal({
             </div>
           </form>
         ) : (
-          <>
-            <div key={safeSlideIndex} className="plans-carousel-grid">
-              {visiblePlans.map((p) => {
-                const hasDiscount = p.discount_percent > 0;
-                const finalPrice = hasDiscount
-                  ? Math.round(p.price_inr * (1 - p.discount_percent / 100))
-                  : p.price_inr;
-                const isHighlighted = Boolean(p.is_popular) || hasDiscount;
-                return (
-                  <div
-                    key={p.plan_id}
-                    className={`plan-card plan-accent-${p.accent_color || 'indigo'}${isHighlighted ? ' popular' : ''}`}
-                  >
-                    <div>
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 6,
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <span className="badge badge-plan">{p.plan_id}</span>
-                        <div className="actions-row" style={{ gap: 4 }}>
-                          {p.offer_tag && (
-                            <span className="offer-badge">{p.offer_tag}</span>
-                          )}
-                          <button
-                            type="button"
-                            className="btn btn-xs"
-                            onClick={() => openEdit(p)}
-                          >
-                            Edit
-                          </button>
-                        </div>
-                      </div>
-                      <h3 style={{ margin: '12px 0 2px', fontSize: '1.05rem' }}>
-                        {p.label}
-                      </h3>
-                      <div className="plan-price-row">
-                        <span className="plan-price">{formatInr(finalPrice)}</span>
-                        {hasDiscount && (
-                          <>
-                            <span className="plan-price-old">
-                              {formatInr(p.price_inr)}
-                            </span>
-                            <span className="plan-discount-pill">
-                              {p.discount_percent}% OFF
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      <p className="muted" style={{ margin: 0 }}>
-                        {p.days} Days{p.note ? ` • ${p.note}` : ''}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${isHighlighted ? 'btn-primary' : ''}`}
-                      style={{ width: '100%', textTransform: 'uppercase' }}
-                      onClick={() => onSelectPlan(p.plan_id)}
+          <div className="plans-carousel-grid">
+            {plans.map((p) => {
+              const hasDiscount = p.discount_percent > 0;
+              const finalPrice = hasDiscount
+                ? Math.round(p.price_inr * (1 - p.discount_percent / 100))
+                : p.price_inr;
+              const isHighlighted = Boolean(p.is_popular) || hasDiscount;
+              return (
+                <div
+                  key={p.plan_id}
+                  className={`plan-card plan-accent-${p.accent_color || 'indigo'}${isHighlighted ? ' popular' : ''}`}
+                >
+                  <div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        flexWrap: 'wrap',
+                      }}
                     >
-                      Issue This Plan
-                    </button>
+                      <span className="badge badge-plan">{p.plan_id}</span>
+                      <div className="actions-row" style={{ gap: 4 }}>
+                        {p.offer_tag && (
+                          <span className="offer-badge">{p.offer_tag}</span>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={() => openEdit(p)}
+                        >
+                          Edit
+                        </button>
+                      </div>
+                    </div>
+                    <h3 style={{ margin: '8px 0 2px', fontSize: '0.94rem' }}>
+                      {p.label}
+                    </h3>
+                    <div className="plan-price-row">
+                      <span className="plan-price">{formatInr(finalPrice)}</span>
+                      {hasDiscount && (
+                        <>
+                          <span className="plan-price-old">
+                            {formatInr(p.price_inr)}
+                          </span>
+                          <span className="plan-discount-pill">
+                            {p.discount_percent}% OFF
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <p className="muted" style={{ margin: 0, fontSize: '0.74rem' }}>
+                      {p.days} Days{p.note ? ` • ${p.note}` : ''}
+                    </p>
                   </div>
-                );
-              })}
-            </div>
 
-            {totalSlides > 1 && (
-              <div className="plans-slider-bar">
-                <span className="muted">
-                  Showing {safeSlideIndex * cardsPerSlide + 1}–
-                  {Math.min(
-                    (safeSlideIndex + 1) * cardsPerSlide,
-                    plans.length,
-                  )}{' '}
-                  of {plans.length} plans
-                </span>
-                <div className="slider-dots">
-                  {Array.from({ length: totalSlides }).map((_, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      aria-label={`Slide ${idx + 1}`}
-                      className={`slider-dot${idx === safeSlideIndex ? ' active' : ''}`}
-                      onClick={() => setSlideIndex(idx)}
-                    />
-                  ))}
-                </div>
-                <div className="actions-row">
                   <button
                     type="button"
-                    className="btn btn-sm"
-                    disabled={safeSlideIndex === 0}
-                    onClick={() =>
-                      setSlideIndex((prev) => Math.max(0, prev - 1))
-                    }
+                    className={`btn btn-xs ${isHighlighted ? 'btn-primary' : ''}`}
+                    style={{ width: '100%', padding: '7px 10px', textTransform: 'uppercase' }}
+                    onClick={() => onSelectPlan(p.plan_id)}
                   >
-                    ‹ Prev
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={safeSlideIndex >= totalSlides - 1}
-                    onClick={() =>
-                      setSlideIndex((prev) =>
-                        Math.min(totalSlides - 1, prev + 1),
-                      )
-                    }
-                  >
-                    Next ›
+                    Issue Plan
                   </button>
                 </div>
-              </div>
-            )}
-          </>
+              );
+            })}
+          </div>
         )}
       </div>
     </div>

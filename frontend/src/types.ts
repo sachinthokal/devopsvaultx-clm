@@ -21,6 +21,13 @@ export const PLAN_META: Record<
   string,
   { label: string; days: number; badge: string; priceInr: string; note: string }
 > = {
+  TRIAL_7D: {
+    label: '7 Days Trial',
+    days: 7,
+    badge: '7D',
+    priceInr: '₹1,500',
+    note: '7-day quick shop evaluation',
+  },
   TRIAL_14D: {
     label: '14 Days Trial',
     days: 14,

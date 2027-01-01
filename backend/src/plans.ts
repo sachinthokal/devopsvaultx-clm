@@ -49,6 +49,17 @@ function defaultSeedPlans(): PlanRecord[] {
     sort_order: number;
   }> = [
     {
+      plan_id: 'TRIAL_7D',
+      label: '7 Days Trial',
+      days: 7,
+      price_inr: 1500,
+      offer_tag: 'QUICK TRIAL',
+      accent_color: 'cyan',
+      note: '7-day quick shop evaluation',
+      is_popular: 0,
+      sort_order: 5,
+    },
+    {
       plan_id: 'TRIAL_14D',
       label: '14 Days Trial',
       days: 14,
@@ -320,6 +331,22 @@ export async function handleUpdatePlan(
     return jsonResponse({ error: 'Invalid JSON body.' }, 400, corsHeaders);
   }
 
+  const nextPlanId =
+    typeof body.planId === 'string' && body.planId.trim()
+      ? body.planId.trim().toUpperCase()
+      : existing.plan_id;
+
+  if (!PLAN_ID_REGEX.test(nextPlanId)) {
+    return jsonResponse(
+      {
+        error:
+          'Plan ID must be 2–32 uppercase characters (A-Z, 0-9, _), e.g. FESTIVAL_DIWALI.',
+      },
+      400,
+      corsHeaders,
+    );
+  }
+
   const validated = validatePlanFields({
     label: body.label ?? existing.label,
     days: body.days ?? existing.days,
@@ -350,31 +377,50 @@ export async function handleUpdatePlan(
     sortOrder,
   } = validated.data;
 
-  await env.DB.prepare(
-    `UPDATE plans
-     SET label = ?, days = ?, price_inr = ?, discount_percent = ?, offer_tag = ?,
-         accent_color = ?, note = ?, is_popular = ?, sort_order = ?, updated_at = ?
-     WHERE plan_id = ?`,
-  )
-    .bind(
-      label,
-      days,
-      priceInr,
-      discountPercent,
-      offerTag,
-      accentColor,
-      note,
-      isPopular,
-      sortOrder,
-      nowIso,
-      planId,
+  try {
+    await env.DB.prepare(
+      `UPDATE plans
+       SET plan_id = ?, label = ?, days = ?, price_inr = ?, discount_percent = ?, offer_tag = ?,
+           accent_color = ?, note = ?, is_popular = ?, sort_order = ?, updated_at = ?
+       WHERE plan_id = ?`,
     )
-    .run();
+      .bind(
+        nextPlanId,
+        label,
+        days,
+        priceInr,
+        discountPercent,
+        offerTag,
+        accentColor,
+        note,
+        isPopular,
+        sortOrder,
+        nowIso,
+        planId,
+      )
+      .run();
+
+    if (nextPlanId !== planId) {
+      await env.DB.prepare(`UPDATE licenses SET plan = ? WHERE plan = ?`)
+        .bind(nextPlanId, planId)
+        .run();
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('UNIQUE')) {
+      return jsonResponse(
+        { error: `Plan ID "${nextPlanId}" already exists.` },
+        409,
+        corsHeaders,
+      );
+    }
+    throw err;
+  }
 
   const updated = await env.DB.prepare(
     `SELECT * FROM plans WHERE plan_id = ? LIMIT 1`,
   )
-    .bind(planId)
+    .bind(nextPlanId)
     .first<PlanRecord>();
 
   return jsonResponse({ plan: updated }, 200, corsHeaders);

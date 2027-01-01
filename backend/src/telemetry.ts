@@ -216,8 +216,7 @@ export async function handleTelemetryHeartbeat(
     if (authoritativeStatus === 'ACTIVE' || Boolean(licenseId)) {
       await env.DB.prepare(
         `DELETE FROM client_installations
-         WHERE device_id = ? AND app_id != ?
-           AND (license_id IS NULL OR UPPER(COALESCE(status, 'UNACTIVATED')) = 'UNACTIVATED')`,
+         WHERE device_id = ? AND app_id != ?`,
       )
         .bind(deviceId, appId)
         .run();

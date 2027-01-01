@@ -100,12 +100,7 @@ function createTelemetryDb(
               if (sql.startsWith('DELETE FROM client_installations')) {
                 const [deviceId, appId] = args as [string, string];
                 for (const [k, v] of rows.entries()) {
-                  const statusUpper = (v.status ?? 'UNACTIVATED').toUpperCase();
-                  if (
-                    v.device_id === deviceId &&
-                    v.app_id !== appId &&
-                    (v.license_id === null || statusUpper === 'UNACTIVATED')
-                  ) {
+                  if (v.device_id === deviceId && v.app_id !== appId) {
                     rows.delete(k);
                   }
                 }

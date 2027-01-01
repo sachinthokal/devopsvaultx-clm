@@ -86,6 +86,15 @@ jobs:
         if: steps.check.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
+      - name: Apply Remote D1 Migrations
+        if: steps.check.outputs.enabled == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: backend
+          command: d1 migrations apply dvx-clm-db --remote
+
       - name: Deploy Cloudflare Worker
         if: steps.check.outputs.enabled == 'true'
         uses: cloudflare/wrangler-action@v3

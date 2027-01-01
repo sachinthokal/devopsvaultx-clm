@@ -1,6 +1,7 @@
 import type { LicenseBundle, LicensePayloadObject, LicensePlan } from './types.js';
 
 export const PLAN_DAYS: Record<string, number> = {
+  TRIAL_7D: 7,
   TRIAL_14D: 14,
   SHORT_30D: 30,
   ANNUAL_1Y: 365,

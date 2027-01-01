@@ -114,6 +114,19 @@ def sync_remote_to_local() -> None:
             ],
             BACKEND_DIR,
         )
+        # Ensure synced snapshot has at most one row per device_id even before Live runs 0006 migration
+        run_step(
+            [
+                npx_cmd,
+                "wrangler",
+                "d1",
+                "execute",
+                "dvx-clm-db",
+                "--local",
+                "--command=DELETE FROM client_installations WHERE id NOT IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY device_id ORDER BY last_seen_at DESC, id DESC) AS rn FROM client_installations) WHERE rn = 1);",
+            ],
+            BACKEND_DIR,
+        )
         print("Local D1 synced with Live snapshot (Live DB untouched).")
     finally:
         if temp_sql.exists():

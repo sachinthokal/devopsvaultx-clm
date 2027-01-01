@@ -92,6 +92,7 @@ function createPlansDb() {
               }
               if (sql.startsWith('UPDATE plans')) {
                 const [
+                  nextPlanId,
                   label,
                   days,
                   priceInr,
@@ -104,6 +105,7 @@ function createPlansDb() {
                   updatedAt,
                   planId,
                 ] = args as [
+                  string,
                   string,
                   number,
                   number,
@@ -118,8 +120,10 @@ function createPlansDb() {
                 ];
                 const existing = plans.get(planId);
                 if (existing) {
-                  plans.set(planId, {
+                  plans.delete(planId);
+                  plans.set(nextPlanId, {
                     ...existing,
+                    plan_id: nextPlanId,
                     label,
                     days,
                     price_inr: priceInr,
