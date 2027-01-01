@@ -19,7 +19,6 @@ import {
   type LicenseRecord,
   type PlanAccentColor,
   type PlanRecord,
-  type VerifyResponse,
 } from './types';
 
 function buildFallbackPlans(): PlanRecord[] {
@@ -200,12 +199,12 @@ function buildClientReply(license: LicenseRecord) {
       ? []
       : [
           '━━━━━━━━━━━━━━━━━━━━━━',
-          '🚀 HOW TO ACTIVATE (1-STEP)',
+          '🚀 HOW TO ACTIVATE (DVX-ONE-CODE)',
           '━━━━━━━━━━━━━━━━━━━━━━',
           '1. Open your application and go to Activate / Renew License.',
-          `2. Enter your License Key below and click "Activate":`,
+          `2. Enter your DVX-ONE-CODE below and click "Activate":`,
           '',
-          `▶ LICENSE KEY: ${license.lid}`,
+          `▶ DVX-ONE-CODE: ${license.lid}`,
           '',
         ]),
     '━━━━━━━━━━━━━━━━━━━━━━',
@@ -268,7 +267,6 @@ export default function App() {
 
   // Modals
   const [showIssueModal, setShowIssueModal] = useState(false);
-  const [showImportModal, setShowImportModal] = useState(false);
   const [issueInitialPlan, setIssueInitialPlan] =
     useState<LicensePlan>('ANNUAL_1Y');
   const [showPlansModal, setShowPlansModal] = useState(false);
@@ -283,11 +281,6 @@ export default function App() {
   const [reactivateTarget, setReactivateTarget] =
     useState<LicenseRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LicenseRecord | null>(null);
-  const [showVerifyModal, setShowVerifyModal] = useState(false);
-  const [publicKeyInfo, setPublicKeyInfo] = useState<{
-    spkiBase64: string;
-    pem: string;
-  } | null>(null);
 
   const handleLogout = useCallback(() => {
     clearToken();
@@ -461,18 +454,6 @@ export default function App() {
     }
   };
 
-  const openPublicKey = async () => {
-    try {
-      const c = client ?? new ApiClient(apiUrl, '');
-      const res = await c.getPublicKey();
-      setPublicKeyInfo({ spkiBase64: res.spkiBase64, pem: res.pem });
-    } catch (err) {
-      setBannerError(
-        err instanceof Error ? err.message : 'Failed to fetch public key',
-      );
-    }
-  };
-
   if (!token) {
     return (
       <div className="login-wrap">
@@ -570,30 +551,13 @@ export default function App() {
             </button>
             <button
               type="button"
-              className="btn"
-              onClick={() => setShowVerifyModal(true)}
-            >
-              Verify License
-            </button>
-            <button type="button" className="btn" onClick={openPublicKey}>
-              Public Key
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => setShowImportModal(true)}
-            >
-              Import .lic.json
-            </button>
-            <button
-              type="button"
               className="btn btn-primary"
               onClick={() => {
                 setIssueInitialPlan('ANNUAL_1Y');
                 setShowIssueModal(true);
               }}
             >
-              + Issue License
+              + New DVX-ONE-CODE
             </button>
             <button type="button" className="btn" onClick={handleLogout}>
               Sign Out
@@ -928,7 +892,7 @@ export default function App() {
             <option value="">All Plans</option>
             {plans.map((p) => (
               <option key={p.plan_id} value={p.plan_id}>
-                {p.plan_id} ({p.days}d)
+                {p.label}
               </option>
             ))}
           </select>
@@ -1060,18 +1024,6 @@ export default function App() {
         />
       )}
 
-      {showImportModal && client && (
-        <ImportLicenseModal
-          client={client}
-          onClose={() => setShowImportModal(false)}
-          onImported={(imported) => {
-            setShowImportModal(false);
-            void loadDashboard();
-            void openDetail(imported.lid);
-          }}
-        />
-      )}
-
       {showPlansModal && client && (
         <PlansModal
           client={client}
@@ -1178,48 +1130,6 @@ export default function App() {
           onClose={() => setInstallDetail(null)}
         />
       )}
-
-      {showVerifyModal && (
-        <VerifyLicenseModal
-          client={client ?? new ApiClient(apiUrl, '')}
-          onClose={() => setShowVerifyModal(false)}
-        />
-      )}
-
-      {publicKeyInfo && (
-        <div className="modal-backdrop" onClick={() => setPublicKeyInfo(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>Ed25519 Verification Public Key</h2>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setPublicKeyInfo(null)}
-              >
-                Close
-              </button>
-            </div>
-            <p className="muted" style={{ marginTop: 0 }}>
-              Embed this public key in your client applications to verify DVX-CLM
-              licenses offline.
-            </p>
-            <div className="field">
-              <div className="code-header">
-                <span>SPKI Base64</span>
-                <CopyButton text={publicKeyInfo.spkiBase64} />
-              </div>
-              <div className="code-box">{publicKeyInfo.spkiBase64}</div>
-            </div>
-            <div className="field">
-              <div className="code-header">
-                <span>PEM Format</span>
-                <CopyButton text={publicKeyInfo.pem} />
-              </div>
-              <div className="code-box">{publicKeyInfo.pem}</div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -1239,21 +1149,15 @@ function IssueLicenseModal({
 }) {
   const [app, setApp] = useState('retail-pos');
   const [dev, setDev] = useState('');
-  const [allowWildcard, setAllowWildcard] = useState(false);
   const [plan, setPlan] = useState<LicensePlan>(initialPlan);
   const [cust, setCust] = useState('');
   const [email, setEmail] = useState('');
-  const [notes, setNotes] = useState('');
-  const [customLid, setCustomLid] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const normalizedDev = dev.trim().toUpperCase();
-  const isAutoBind = normalizedDev === '' || normalizedDev === 'AUTO_BIND';
-  const isDevValid =
-    isAutoBind ||
-    (normalizedDev === '*' && allowWildcard) ||
-    DEVICE_ID_REGEX.test(normalizedDev);
+  const isDevValid = DEVICE_ID_REGEX.test(normalizedDev);
+
   const selectedPlanObj = plans.find((p) => p.plan_id === plan);
   const effectivePrice = selectedPlanObj
     ? selectedPlanObj.discount_percent > 0
@@ -1267,28 +1171,21 @@ function IssueLicenseModal({
     e.preventDefault();
     setError(null);
     if (!isDevValid) {
-      setError(
-        allowWildcard
-          ? 'Device ID must match DVXCLM-XXX-XXXX or *.'
-          : 'Device ID must match DVXCLM-XXX-XXXX (e.g. DVXCLM-A1B-2C3D).',
-      );
+      setError('Device ID must match DVXCLM-XXX-XXXX (e.g. DVXCLM-A1B-2C3D).');
       return;
     }
     setSubmitting(true);
     try {
       const res = await client.issueLicense({
-        lid: customLid.trim() || undefined,
         app: app.trim().toLowerCase(),
-        dev: isAutoBind ? 'AUTO_BIND' : normalizedDev,
+        dev: normalizedDev,
         plan,
         cust: cust.trim(),
         email: email.trim() || undefined,
-        notes: notes.trim() || undefined,
-        allowWildcard,
       });
       onIssued(res.license);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to issue license');
+      setError(err instanceof Error ? err.message : 'Failed to generate code');
     } finally {
       setSubmitting(false);
     }
@@ -1296,11 +1193,11 @@ function IssueLicenseModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div className="brand-title-row">
-            <h2>Issue New License</h2>
-            <span className="badge badge-plan">Ed25519 Signed</span>
+            <h2>New Activation Code</h2>
+            <span className="badge badge-plan">DVX-ONE-CODE</span>
           </div>
           <button type="button" className="btn btn-sm" onClick={onClose}>
             Close
@@ -1310,150 +1207,108 @@ function IssueLicenseModal({
         {error && <div className="alert alert-error">{error}</div>}
 
         <form onSubmit={handleSubmit}>
-          <div className="modal-section-card">
-            <div className="modal-section-title">
-              <span>Application & Device Binding</span>
-              <span className={`badge ${isDevValid ? 'badge-active' : 'badge-revoked'}`}>
-                {isAutoBind
-                  ? 'Auto-Bind on 1st PC'
-                  : isDevValid
-                    ? 'Device ID Valid'
-                    : 'Expected DVXCLM-XXX-XXXX'}
-              </span>
-            </div>
-
-            <div className="grid-2">
-              <div className="field">
-                <label>App Identifier *</label>
-                <input
-                  className="input mono"
-                  required
-                  placeholder="retail-pos"
-                  value={app}
-                  onChange={(e) => setApp(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label>Plan *</label>
-                <select
-                  className="select"
-                  value={plan}
-                  onChange={(e) => setPlan(e.target.value as LicensePlan)}
-                >
-                  {plans.map((p) => (
-                    <option key={p.plan_id} value={p.plan_id}>
-                      {p.plan_id} — {p.label} ({p.days}d)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {selectedPlanObj && (
-              <div className="plan-preview-bar">
-                <div className="actions-row" style={{ gap: 6 }}>
-                  <span className="badge badge-plan">{selectedPlanObj.days} Days</span>
-                  {selectedPlanObj.offer_tag && (
-                    <span className="offer-badge">{selectedPlanObj.offer_tag}</span>
-                  )}
-                </div>
-                <div className="actions-row" style={{ gap: 8 }}>
-                  {effectivePrice !== null && (
-                    <strong>{formatInr(effectivePrice)}</strong>
-                  )}
-                  {selectedPlanObj.discount_percent > 0 && (
-                    <span className="plan-discount-pill">
-                      {selectedPlanObj.discount_percent}% OFF
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="field">
-              <label>Client Device ID (optional — auto-binds on 1st activation)</label>
-              <input
-                className="input mono"
-                placeholder="Leave blank for Auto-Bind, or DVXCLM-A1B-2C3D"
-                value={dev}
-                onChange={(e) => setDev(e.target.value)}
-              />
-            </div>
-
-            <label className="toggle-card" style={{ marginBottom: 0 }}>
-              <input
-                type="checkbox"
-                checked={allowWildcard}
-                onChange={(e) => setAllowWildcard(e.target.checked)}
-              />
-              <span>
-                Allow wildcard device <span className="tag mono">*</span> (unchecked by
-                default for hardware binding)
-              </span>
-            </label>
+          <div className="field">
+            <label>App ID *</label>
+            <input
+              className="input mono"
+              required
+              placeholder="retail-pos"
+              value={app}
+              onChange={(e) => setApp(e.target.value)}
+            />
           </div>
 
-          <div className="modal-section-card" style={{ marginBottom: 16 }}>
-            <div className="modal-section-title">
-              <span>Customer & Metadata</span>
+          <div className="field">
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <label>Device ID *</label>
+              {dev.trim().length > 0 && (
+                <span className={`badge ${isDevValid ? 'badge-active' : 'badge-revoked'}`}>
+                  {isDevValid ? 'Valid' : 'DVXCLM-XXX-XXXX'}
+                </span>
+              )}
             </div>
-
-            <div className="grid-2">
-              <div className="field">
-                <label>Customer / Organization *</label>
-                <input
-                  className="input"
-                  required
-                  placeholder="Om Sai Brand Home"
-                  value={cust}
-                  onChange={(e) => setCust(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label>Customer Email (optional)</label>
-                <input
-                  className="input"
-                  type="email"
-                  placeholder="owner@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="grid-2">
-              <div className="field" style={{ marginBottom: 0 }}>
-                <label>Custom License ID (optional)</label>
-                <input
-                  className="input mono"
-                  placeholder="Auto (LIC-YYYY-NNNN)"
-                  value={customLid}
-                  onChange={(e) => setCustomLid(e.target.value)}
-                />
-              </div>
-
-              <div className="field" style={{ marginBottom: 0 }}>
-                <label>Internal Notes (optional)</label>
-                <input
-                  className="input"
-                  placeholder="Invoice # / POS terminal info"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                />
-              </div>
-            </div>
+            <input
+              className="input mono"
+              required
+              placeholder="DVXCLM-A1B-2C3D"
+              value={dev}
+              onChange={(e) => setDev(e.target.value)}
+            />
           </div>
 
-          <div className="actions-row" style={{ justifyContent: 'flex-end' }}>
-            <button type="button" className="btn" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? 'Signing & Issuing...' : 'Issue & Sign License'}
-            </button>
+          <div className="field">
+            <label>Plan *</label>
+            <select
+              className="select"
+              value={plan}
+              onChange={(e) => setPlan(e.target.value as LicensePlan)}
+            >
+              {plans.map((p) => (
+                <option key={p.plan_id} value={p.plan_id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
           </div>
+
+          {selectedPlanObj && (
+            <div className="plan-preview-bar">
+              <div className="actions-row" style={{ gap: 6 }}>
+                <span className="badge badge-plan">{selectedPlanObj.days} Days</span>
+                {selectedPlanObj.offer_tag && (
+                  <span className="offer-badge">{selectedPlanObj.offer_tag}</span>
+                )}
+              </div>
+              <div className="actions-row" style={{ gap: 8 }}>
+                {effectivePrice !== null && (
+                  <strong>{formatInr(effectivePrice)}</strong>
+                )}
+                {selectedPlanObj.discount_percent > 0 && (
+                  <span className="plan-discount-pill">
+                    {selectedPlanObj.discount_percent}% OFF
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="field">
+            <label>Customer / Shop Name *</label>
+            <input
+              className="input"
+              required
+              placeholder="Om Sai Brand Home"
+              value={cust}
+              onChange={(e) => setCust(e.target.value)}
+            />
+          </div>
+
+          <div className="field" style={{ marginBottom: 18 }}>
+            <label>Customer Email (optional)</label>
+            <input
+              className="input"
+              type="email"
+              placeholder="owner@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="btn btn-primary"
+            style={{ width: '100%', padding: '11px 16px', fontSize: '0.9rem' }}
+            disabled={submitting}
+          >
+            {submitting ? 'Generating...' : 'Generate Activation Code'}
+          </button>
         </form>
       </div>
     </div>
@@ -1521,7 +1376,7 @@ function RenewLicenseModal({
             >
               {plans.map((p) => (
                 <option key={p.plan_id} value={p.plan_id}>
-                  {p.plan_id} — {p.label} ({p.days}d)
+                  {p.label}
                 </option>
               ))}
             </select>
@@ -1586,10 +1441,8 @@ function LicenseDetailModal({
   onReactivate: () => void;
   onDelete: () => void;
 }) {
-  const [modalTab, setModalTab] = useState<'overview' | 'bundle' | 'audit'>(
-    'overview',
-  );
-  const { bundleJson, clientReplyText, gmailHref, whatsappHref } =
+  const [modalTab, setModalTab] = useState<'overview' | 'audit'>('overview');
+  const { clientReplyText, gmailHref, whatsappHref } =
     buildClientReply(license);
   const eff = getEffectiveStatus(license);
   const daysLeft = formatDaysRemaining(license.exp);
@@ -1626,14 +1479,7 @@ function LicenseDetailModal({
             className={`modal-tab-btn${modalTab === 'overview' ? ' active' : ''}`}
             onClick={() => setModalTab('overview')}
           >
-            Overview & Actions
-          </button>
-          <button
-            type="button"
-            className={`modal-tab-btn${modalTab === 'bundle' ? ' active' : ''}`}
-            onClick={() => setModalTab('bundle')}
-          >
-            Bundle & Crypto
+            Overview & Key
           </button>
           <button
             type="button"
@@ -1750,9 +1596,9 @@ function LicenseDetailModal({
 
             <div className="modal-section-card" style={{ marginBottom: 0 }}>
               <div className="modal-section-title">
-                <span>1-Code License Key & Delivery</span>
+                <span>DVX-ONE-CODE & Delivery</span>
                 <div className="actions-row" style={{ gap: 6 }}>
-                  <CopyButton text={license.lid} label="Copy Key" />
+                  <CopyButton text={license.lid} label="Copy DVX-ONE-CODE" />
                   <CopyButton text={clientReplyText} label="Copy Message" />
                 </div>
               </div>
@@ -1760,7 +1606,7 @@ function LicenseDetailModal({
                 className="plan-preview-bar"
                 style={{ marginBottom: 12, justifyContent: 'space-between' }}
               >
-                <span className="muted">License Key</span>
+                <span className="muted">DVX-ONE-CODE</span>
                 <strong className="mono" style={{ fontSize: '0.96rem', letterSpacing: '0.03em' }}>
                   {license.lid}
                 </strong>
@@ -1785,43 +1631,6 @@ function LicenseDetailModal({
                   Send via WhatsApp
                 </a>
               </div>
-            </div>
-          </>
-        )}
-
-        {modalTab === 'bundle' && (
-          <>
-            <div className="field">
-              <div className="code-header">
-                <span>Combined Bundle JSON (1-Paste Format)</span>
-                <div className="actions-row">
-                  <CopyButton text={bundleJson} label="Copy Bundle" />
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => downloadBundleFile(license)}
-                  >
-                    Download .lic.json
-                  </button>
-                </div>
-              </div>
-              <div className="code-box">{bundleJson}</div>
-            </div>
-
-            <div className="field">
-              <div className="code-header">
-                <span>Compact Payload (UTF-8 Minified JSON)</span>
-                <CopyButton text={license.payload} label="Copy Payload" />
-              </div>
-              <div className="code-box">{license.payload}</div>
-            </div>
-
-            <div className="field" style={{ marginBottom: 0 }}>
-              <div className="code-header">
-                <span>Ed25519 Signature (Base64)</span>
-                <CopyButton text={license.sig} label="Copy Sig" />
-              </div>
-              <div className="code-box">{license.sig}</div>
             </div>
           </>
         )}
@@ -1940,284 +1749,6 @@ function InstallationDetailModal({
             </div>
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
-
-function ImportLicenseModal({
-  client,
-  onClose,
-  onImported,
-}: {
-  client: ApiClient;
-  onClose: () => void;
-  onImported: (lic: LicenseRecord) => void;
-}) {
-  const [bundleText, setBundleText] = useState('');
-  const [email, setEmail] = useState('');
-  const [notes, setNotes] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const preview = useMemo(() => {
-    const trimmed = bundleText.trim();
-    if (!trimmed) return null;
-    try {
-      const parsed = JSON.parse(trimmed) as { payload?: string; sig?: string };
-      if (!parsed.payload || !parsed.sig) return null;
-      const decoded = JSON.parse(parsed.payload) as {
-        lid?: string;
-        app?: string;
-        dev?: string;
-        plan?: string;
-        cust?: string;
-        exp?: string;
-      };
-      if (!decoded.lid) return null;
-      return decoded;
-    } catch {
-      return null;
-    }
-  }, [bundleText]);
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setError(null);
-    try {
-      const text = await file.text();
-      setBundleText(text.trim());
-    } catch {
-      setError('Failed to read selected file.');
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    if (!bundleText.trim()) {
-      setError('Upload a .lic.json file or paste the Combined Bundle JSON.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const res = await client.importLicense({
-        bundle: bundleText.trim(),
-        email: email.trim() || undefined,
-        notes: notes.trim() || undefined,
-      });
-      onImported(res.license);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to import license');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div className="brand-title-row">
-            <h2>Import Offline .lic.json</h2>
-            <span className="badge badge-plan">Signature Verified</span>
-          </div>
-          <button type="button" className="btn btn-sm" onClick={onClose}>
-            Close
-          </button>
-        </div>
-
-        <p className="muted" style={{ marginTop: 0 }}>
-          Upload a `.lic.json` file issued offline to verify its Ed25519 signature
-          and track it in the live database.
-        </p>
-
-        {error && <div className="alert alert-error">{error}</div>}
-
-        <form onSubmit={handleSubmit}>
-          <div className="field">
-            <label>Upload .lic.json File</label>
-            <input
-              className="input"
-              type="file"
-              accept=".json,.lic.json,application/json"
-              onChange={(e) => void handleFileChange(e)}
-            />
-          </div>
-
-          <div className="field">
-            <label>Or Paste Combined Bundle JSON *</label>
-            <textarea
-              className="textarea mono"
-              rows={3}
-              required
-              placeholder='{"payload":"...","sig":"..."}'
-              value={bundleText}
-              onChange={(e) => setBundleText(e.target.value)}
-            />
-          </div>
-
-          {preview && (
-            <div className="detail-grid">
-              <div>
-                <div className="detail-item-label">License ID</div>
-                <div className="detail-item-value mono">{preview.lid}</div>
-              </div>
-              <div>
-                <div className="detail-item-label">Customer</div>
-                <div className="detail-item-value">{preview.cust}</div>
-              </div>
-              <div>
-                <div className="detail-item-label">App / Plan</div>
-                <div className="detail-item-value mono">
-                  {preview.app} • {preview.plan}
-                </div>
-              </div>
-              <div>
-                <div className="detail-item-label">Device / Expires</div>
-                <div className="detail-item-value mono">
-                  {preview.dev} • {formatShortDate(preview.exp ?? null)}
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="grid-2">
-            <div className="field">
-              <label>Customer Email (optional)</label>
-              <input
-                className="input"
-                type="email"
-                placeholder="owner@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label>Notes (optional)</label>
-              <input
-                className="input"
-                placeholder="Imported from offline issue"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="actions-row" style={{ justifyContent: 'flex-end' }}>
-            <button type="button" className="btn" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? 'Verifying & Importing...' : 'Import & Track License'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-function VerifyLicenseModal({
-  client,
-  onClose,
-}: {
-  client: ApiClient;
-  onClose: () => void;
-}) {
-  const [bundleInput, setBundleInput] = useState('');
-  const [payloadInput, setPayloadInput] = useState('');
-  const [sigInput, setSigInput] = useState('');
-  const [result, setResult] = useState<VerifyResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  const handleVerify = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setResult(null);
-    setLoading(true);
-    try {
-      const res = await client.verifyLicense(
-        bundleInput.trim()
-          ? { bundle: bundleInput.trim() }
-          : { payload: payloadInput.trim(), sig: sigInput.trim() },
-      );
-      setResult(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verification failed');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <h2>Verify License Payload / Bundle</h2>
-          <button type="button" className="btn btn-sm" onClick={onClose}>
-            Close
-          </button>
-        </div>
-
-        {error && <div className="alert alert-error">{error}</div>}
-
-        <form onSubmit={handleVerify}>
-          <div className="field">
-            <label>Combined Bundle JSON (optional if payload + sig provided)</label>
-            <textarea
-              className="textarea mono"
-              rows={3}
-              placeholder='{"payload":"...","sig":"..."}'
-              value={bundleInput}
-              onChange={(e) => setBundleInput(e.target.value)}
-            />
-          </div>
-
-          <div className="field">
-            <label>OR Separate Payload</label>
-            <textarea
-              className="textarea mono"
-              rows={2}
-              placeholder='{"lid":"LIC-2026-0001",...}'
-              value={payloadInput}
-              onChange={(e) => setPayloadInput(e.target.value)}
-            />
-          </div>
-
-          <div className="field">
-            <label>Separate Ed25519 Signature (Base64)</label>
-            <input
-              className="input mono"
-              placeholder="Base64 signature"
-              value={sigInput}
-              onChange={(e) => setSigInput(e.target.value)}
-            />
-          </div>
-
-          <button type="submit" className="btn btn-primary" disabled={loading}>
-            {loading ? 'Verifying...' : 'Verify Signature & Status'}
-          </button>
-        </form>
-
-        {result && (
-          <div style={{ marginTop: 16 }}>
-            <div
-              className={`alert ${result.valid ? 'alert-success' : 'alert-error'}`}
-            >
-              <strong>{result.valid ? 'VALID LICENSE' : 'INVALID / INACTIVE'}</strong>{' '}
-              — Signature: {result.signatureValid ? 'OK' : 'FAILED'} | Expired:{' '}
-              {result.isExpired ? 'YES' : 'NO'} | DB Status: {result.dbStatus}
-            </div>
-            {result.decoded && (
-              <div className="code-box">
-                {JSON.stringify(result.decoded, null, 2)}
-              </div>
-            )}
-          </div>
-        )}
       </div>
     </div>
   );

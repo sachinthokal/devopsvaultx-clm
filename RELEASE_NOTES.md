@@ -1,14 +1,9 @@
 # Release Notes
 
-## v1.0.1
-
-- Added live client installation and license status tracking for connected desktop applications.
-- Added real-time license revocation synchronization across admin actions and client status checks.
-- Upgraded the Admin Portal to a full-screen **Obsidian-Glass** enterprise UI with tabbed detail modals, micro-tags, 10-per-page pagination, and full mobile/tablet responsiveness.
-
 ## v1.0.0
 
-- Initial public release of **DVX-CLM (DevOpsVaultX Central License Manager)**.
-- Ed25519 offline-verifiable licensing with hardware binding and lifecycle management.
-- React + TypeScript Admin Portal for license issuance, renewal, revocation, and verification.
-- Automated build, security audit, and deployment pipelines.
+- Initial public release of **DVX-CLM (DevOpsVaultX Central License Manager)** powered by **`DVX-ONE-CODE`**.
+- Hardware-bound `DVX-ONE-CODE` license issuance, activation, renewal, revocation, and audit history.
+- Dynamic **Plans & Offers Studio** with customizable tiers, discounts, and gradient cards.
+- Live **Client Installations** telemetry dashboard with real-time revocation synchronization.
+- Zero-scroll, all-screen responsive **Obsidian-Glass** Admin Portal.

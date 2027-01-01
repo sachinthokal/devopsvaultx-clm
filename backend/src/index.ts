@@ -9,12 +9,7 @@ import {
   SUPPORTED_PLANS,
 } from './contract.ts';
 import { getCorsHeaders } from './cors.ts';
-import {
-  constantTimeEqual,
-  derivePublicKeyFromPrivate,
-  signPayload,
-  verifyPayloadSignature,
-} from './crypto.ts';
+import { constantTimeEqual, signPayload } from './crypto.ts';
 import {
   handleCreatePlan,
   handleDeletePlan,
@@ -89,24 +84,29 @@ function randomSuffix(length = 4): string {
 }
 
 async function generateNextLicenseId(db: D1Database, year: number): Promise<string> {
-  const prefix = `LIC-${year}-`;
+  const newPrefix = `DVX-ONE-CODE-LIC-${year}-`;
+  const legacyPrefix = `LIC-${year}-`;
   const row = await db
     .prepare(
-      `SELECT lid FROM licenses WHERE lid LIKE ? ORDER BY id DESC LIMIT 1`,
+      `SELECT lid FROM licenses WHERE lid LIKE ? OR lid LIKE ? ORDER BY id DESC LIMIT 1`,
     )
-    .bind(`${prefix}%`)
+    .bind(`${newPrefix}%`, `${legacyPrefix}%`)
     .first<{ lid: string }>();
 
   let nextNum = 1;
   if (row?.lid) {
-    const rest = row.lid.slice(prefix.length);
+    const rest = row.lid.startsWith(newPrefix)
+      ? row.lid.slice(newPrefix.length)
+      : row.lid.startsWith(legacyPrefix)
+        ? row.lid.slice(legacyPrefix.length)
+        : '';
     const numPart = rest.split('-')[0] ?? '';
     const parsed = Number.parseInt(numPart, 10);
     if (Number.isFinite(parsed) && parsed >= 1) {
       nextNum = parsed + 1;
     }
   }
-  return `${prefix}${String(nextNum).padStart(4, '0')}-${randomSuffix(4)}`;
+  return `${newPrefix}${String(nextNum).padStart(4, '0')}-${randomSuffix(4)}`;
 }
 
 async function recordEvent(
@@ -150,115 +150,7 @@ export default {
         );
       }
 
-      // 2. Public Key Endpoint (derived from ED25519_PRIVATE_KEY)
-      if (request.method === 'GET' && path === '/api/public-key') {
-        if (!env.ED25519_PRIVATE_KEY) {
-          return errorResponse('Server signing key not configured.', 500, corsHeaders);
-        }
-        const { spkiBase64, pem } = await derivePublicKeyFromPrivate(
-          env.ED25519_PRIVATE_KEY,
-        );
-        return jsonResponse(
-          {
-            algorithm: 'Ed25519',
-            spkiBase64,
-            pem,
-          },
-          200,
-          corsHeaders,
-        );
-      }
-
-      // 3. Public License Verification Endpoint
-      if (request.method === 'POST' && path === '/api/licenses/verify') {
-        if (!env.ED25519_PRIVATE_KEY) {
-          return errorResponse('Server signing key not configured.', 500, corsHeaders);
-        }
-        const body = await parseJsonBody<{
-          payload?: string;
-          sig?: string;
-          bundle?: string | { payload?: string; sig?: string };
-        }>(request);
-
-        if (!body) {
-          return errorResponse('Invalid JSON body.', 400, corsHeaders);
-        }
-
-        let payload = body.payload;
-        let sig = body.sig;
-
-        if ((!payload || !sig) && body.bundle) {
-          let parsedBundle: { payload?: string; sig?: string } | null = null;
-          if (typeof body.bundle === 'string') {
-            try {
-              parsedBundle = JSON.parse(body.bundle) as {
-                payload?: string;
-                sig?: string;
-              };
-            } catch {
-              return errorResponse('Invalid bundle JSON.', 400, corsHeaders);
-            }
-          } else {
-            parsedBundle = body.bundle;
-          }
-          payload = parsedBundle?.payload;
-          sig = parsedBundle?.sig;
-        }
-
-        if (!payload || !sig) {
-          return errorResponse(
-            'Provide either { payload, sig } or { bundle }.',
-            400,
-            corsHeaders,
-          );
-        }
-
-        const { cryptoKey } = await derivePublicKeyFromPrivate(
-          env.ED25519_PRIVATE_KEY,
-        );
-        const signatureValid = await verifyPayloadSignature(
-          payload,
-          sig,
-          cryptoKey,
-        );
-
-        let decoded: LicensePayloadObject | null = null;
-        try {
-          decoded = JSON.parse(payload) as LicensePayloadObject;
-        } catch {
-          decoded = null;
-        }
-
-        let dbRecord: LicenseRecord | null = null;
-        if (decoded?.lid) {
-          dbRecord = await env.DB.prepare(
-            `SELECT * FROM licenses WHERE lid = ? LIMIT 1`,
-          )
-            .bind(decoded.lid)
-            .first<LicenseRecord>();
-        }
-
-        const nowMs = Date.now();
-        const expMs = decoded?.exp ? Date.parse(decoded.exp) : Number.NaN;
-        const isExpired = Number.isFinite(expMs) ? expMs < nowMs : true;
-        const isRevoked = dbRecord?.status === 'REVOKED';
-        const isActiveInDb = dbRecord?.status === 'ACTIVE';
-
-        return jsonResponse(
-          {
-            valid: signatureValid && !isExpired && !isRevoked && isActiveInDb,
-            signatureValid,
-            isExpired,
-            isRevoked,
-            dbStatus: dbRecord?.status ?? 'NOT_FOUND',
-            decoded,
-          },
-          200,
-          corsHeaders,
-        );
-      }
-
-      // 4. License-Gated Update Check Endpoint
+      // 2. License-Gated Update Check Endpoint
       if (request.method === 'POST' && path === '/api/updates/latest') {
         return handleLatestUpdate(request, env, corsHeaders);
       }
@@ -662,160 +554,6 @@ export default {
             payload,
             sig,
             bundle,
-          },
-          201,
-          corsHeaders,
-        );
-      }
-
-      // 7b. Import Offline-Issued License (.lic.json Bundle)
-      if (request.method === 'POST' && path === '/api/licenses/import') {
-        if (!env.ED25519_PRIVATE_KEY) {
-          return errorResponse('ED25519_PRIVATE_KEY secret is not configured.', 500, corsHeaders);
-        }
-
-        const body = await parseJsonBody<{
-          payload?: string;
-          sig?: string;
-          bundle?: string | { payload?: string; sig?: string };
-          email?: string;
-          notes?: string;
-        }>(request);
-
-        if (!body) {
-          return errorResponse('Invalid JSON request body.', 400, corsHeaders);
-        }
-
-        let payload = body.payload;
-        let sig = body.sig;
-
-        if ((!payload || !sig) && body.bundle) {
-          let parsedBundle: { payload?: string; sig?: string } | null = null;
-          if (typeof body.bundle === 'string') {
-            try {
-              parsedBundle = JSON.parse(body.bundle) as {
-                payload?: string;
-                sig?: string;
-              };
-            } catch {
-              return errorResponse('Invalid bundle JSON.', 400, corsHeaders);
-            }
-          } else {
-            parsedBundle = body.bundle;
-          }
-          payload = parsedBundle?.payload;
-          sig = parsedBundle?.sig;
-        }
-
-        if (!payload || !sig) {
-          return errorResponse(
-            'Provide a valid .lic.json bundle ({ payload, sig }).',
-            400,
-            corsHeaders,
-          );
-        }
-
-        const { cryptoKey } = await derivePublicKeyFromPrivate(
-          env.ED25519_PRIVATE_KEY,
-        );
-        const signatureValid = await verifyPayloadSignature(
-          payload,
-          sig,
-          cryptoKey,
-        );
-        if (!signatureValid) {
-          return errorResponse(
-            'Invalid Ed25519 signature — cannot import unverified license.',
-            400,
-            corsHeaders,
-          );
-        }
-
-        let decoded: LicensePayloadObject;
-        try {
-          decoded = JSON.parse(payload) as LicensePayloadObject;
-        } catch {
-          return errorResponse('Invalid license payload JSON.', 400, corsHeaders);
-        }
-
-        if (
-          !decoded?.lid ||
-          !decoded?.app ||
-          !decoded?.dev ||
-          !decoded?.plan ||
-          !decoded?.exp ||
-          !decoded?.cust ||
-          !decoded?.iat
-        ) {
-          return errorResponse(
-            'License payload is missing required fields (lid, app, dev, plan, exp, cust, iat).',
-            400,
-            corsHeaders,
-          );
-        }
-
-        const lid = decoded.lid.trim().toUpperCase();
-        const nowIso = formatUtcIsoSeconds(new Date());
-        const email = body.email?.trim() || null;
-        const notes = body.notes?.trim() || 'Imported from .lic.json';
-
-        try {
-          await env.DB.prepare(
-            `INSERT INTO licenses (
-              lid, app, dev, plan, cust, email, notes, iat, exp, status, payload, sig, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`,
-          )
-            .bind(
-              lid,
-              decoded.app.trim().toLowerCase(),
-              decoded.dev.trim().toUpperCase(),
-              decoded.plan.trim().toUpperCase(),
-              decoded.cust.trim(),
-              email,
-              notes,
-              decoded.iat,
-              decoded.exp,
-              payload,
-              sig,
-              nowIso,
-              nowIso,
-            )
-            .run();
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          if (msg.includes('UNIQUE')) {
-            return errorResponse(`License ID "${lid}" already exists.`, 409, corsHeaders);
-          }
-          throw err;
-        }
-
-        await recordEvent(
-          env.DB,
-          lid,
-          'ISSUED',
-          {
-            source: 'IMPORTED_BUNDLE',
-            app: decoded.app,
-            dev: decoded.dev,
-            plan: decoded.plan,
-            cust: decoded.cust,
-            exp: decoded.exp,
-          },
-          nowIso,
-        );
-
-        const created = await env.DB.prepare(
-          `SELECT * FROM licenses WHERE lid = ? LIMIT 1`,
-        )
-          .bind(lid)
-          .first<LicenseRecord>();
-
-        return jsonResponse(
-          {
-            license: created,
-            payload,
-            sig,
-            bundle: buildCombinedBundle(payload, sig),
           },
           201,
           corsHeaders,

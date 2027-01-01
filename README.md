@@ -3,16 +3,16 @@
 <br />
 
 # 🔐 DVX-CLM
-### **DevOpsVaultX Central License Manager**
+### **DevOpsVaultX Central License Manager (`DVX-ONE-CODE`)**
 
-*Zero-cost, edge-native, hardware-bound software licensing authority powered by Ed25519 cryptography.*
+*Zero-cost, edge-native, hardware-bound software licensing & live installation management platform.*
 
 <br />
 
 [![Edge Runtime](https://img.shields.io/badge/Edge%20API-Cloudflare%20Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![Database](https://img.shields.io/badge/Storage-Cloudflare%20D1-F38020?style=for-the-badge&logo=sqlite&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![Frontend](https://img.shields.io/badge/Admin%20Portal-React%20%2B%20TypeScript-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
-[![Cryptography](https://img.shields.io/badge/Signing-Ed25519%20WebCrypto-10B981?style=for-the-badge&logo=letsencrypt&logoColor=white)](#security-architecture)
+[![Activation](https://img.shields.io/badge/Activation-DVX--ONE--CODE-10B981?style=for-the-badge)](#-key-capabilities)
 [![License](https://img.shields.io/badge/License-Proprietary-EF4444?style=for-the-badge)](#-license--ownership)
 
 </div>
@@ -21,7 +21,7 @@
 
 ## ✨ Overview
 
-**DVX-CLM** is a lightweight, self-hosted licensing platform built for desktop, POS, CLI, and on-premise applications. It issues cryptographically signed **Ed25519** licenses that client applications verify **100% offline** using an embedded public key, paired with a modern web dashboard for full license lifecycle management.
+**DVX-CLM** is a lightweight, self-hosted licensing authority built for desktop, POS, CLI, and on-premise applications. It issues hardware-bound **`DVX-ONE-CODE`** activation keys paired with an Obsidian-Glass Admin Portal for full license lifecycle management, dynamic plans & offers, and live client installation tracking.
 
 ---
 
@@ -29,14 +29,13 @@
 
 | Capability | Description |
 | :--- | :--- |
-| **Offline-First Verification** | Client apps validate licenses locally using an embedded Ed25519 public key — no internet required at runtime. |
-| **Hardware Binding** | Binds licenses to unique client device fingerprints with optional wildcard support when explicitly authorized. |
-| **Full Lifecycle Control** | Issue, renew, revoke, reactivate, and audit licenses from a full-screen Obsidian-Glass Admin Portal. |
-| **Dynamic Plans & Offers** | Create and customize subscription tiers, launch specials, discounts, and festival offers without redeploying client apps. |
-| **Live Client Telemetry** | Monitor connected desktop installations, active versions, and enforce license revocation online in real time. |
-| **1-Click Activation Bundles** | Generates compact signed payloads and downloadable `.lic.json` bundles for frictionless customer onboarding. |
-| **Immutable Audit Trail** | Tracks every issuance, renewal, revocation, and reactivation event with UTC timestamps. |
-| **Zero Runtime Dependencies** | Edge backend built on pure TypeScript and native Web Crypto APIs for minimal latency and zero cold-start bloat. |
+| **`DVX-ONE-CODE` Activation** | Simple 1-code activation keys (`DVX-ONE-CODE-LIC-...`) with automatic hardware binding and offline grace support. |
+| **Hardware Binding** | Binds each activation code strictly to a client's unique Device ID fingerprint. |
+| **Full Lifecycle Control** | Issue, renew, revoke, reactivate, delete, and audit licenses from a zero-scroll Obsidian-Glass Admin Portal. |
+| **Dynamic Plans & Offers** | Create and customize subscription tiers, launch specials, discounts, and festival offers with gradient cards. |
+| **Live Client Telemetry** | Monitor connected desktop installations, active versions, and enforce license revocation in real time. |
+| **Immutable Audit Trail** | Tracks every issuance, activation, renewal, revocation, and reactivation event with UTC timestamps. |
+| **Zero Runtime Dependencies** | Edge backend built on pure TypeScript and Cloudflare Workers + D1 for minimal latency. |
 
 ---
 
@@ -45,9 +44,8 @@
 ```mermaid
 flowchart LR
     Admin["Admin Portal\n(React + Vite)"] -->|HTTPS + Bearer Auth| Edge["Edge Licensing API\n(Cloudflare Workers)"]
-    Edge -->|Ed25519 Signing| Crypto["Native Web Crypto"]
     Edge -->|Prepared Queries| DB[("Edge SQLite\n(Cloudflare D1)")]
-    Client["Client Application"] -.->|100% Offline Verification\nEmbedded Public Key| Crypto
+    Client["Client Application"] -->|DVX-ONE-CODE Activation\n& Periodic Heartbeat| Edge
 ```
 
 ---
@@ -68,9 +66,9 @@ Built-in default tiers (with full support for custom durations, launch plans, an
 
 ## 🔒 Security Architecture
 
-- **Asymmetric Ed25519 Signatures**: Private signing keys live exclusively in encrypted runtime secrets — never in source control.
 - **Constant-Time Authentication**: Admin bearer tokens are validated using constant-time byte comparison to mitigate timing side-channels.
 - **Strict Origin Isolation**: Configurable CORS allowlist restricts browser access to authorized portal origins only.
+- **Hardware-Bound Activation**: Activation keys are bound to a single Device ID and enforce revocation & expiry in real time.
 - **Ephemeral Client Sessions**: Admin credentials default to `sessionStorage` and are cleared automatically when the browser tab closes.
 
 ---
@@ -79,7 +77,7 @@ Built-in default tiers (with full support for custom durations, launch plans, an
 
 | Layer | Technology |
 | :--- | :--- |
-| **Backend (`backend/`)** | Cloudflare Workers, TypeScript, Web Crypto API (`Ed25519` / `HMAC-SHA256`) |
+| **Backend (`backend/`)** | Cloudflare Workers, TypeScript |
 | **Database** | Cloudflare D1 (Distributed Edge SQLite) |
 | **Frontend (`frontend/`)** | React 19, TypeScript, Vite |
 | **Automation** | GitHub Actions CI/CD |

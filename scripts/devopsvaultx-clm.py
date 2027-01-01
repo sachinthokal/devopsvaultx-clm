@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -16,7 +17,6 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 BACKEND_DIR = ROOT_DIR / "backend"
 FRONTEND_DIR = ROOT_DIR / "frontend"
 DEV_VARS_FILE = BACKEND_DIR / ".dev.vars"
-GENERATE_KEYS_SCRIPT = ROOT_DIR / "scripts" / "generate-keys.mjs"
 
 NPM_CMD = "npm.cmd" if os.name == "nt" else "npm"
 
@@ -39,23 +39,10 @@ def ensure_dependencies() -> None:
 def ensure_dev_vars() -> str:
     print("=== 2. Checking backend/.dev.vars ===")
     if not DEV_VARS_FILE.is_file():
-        print("Generating Ed25519 keypair & ADMIN_TOKEN...")
-        result = subprocess.run(
-            ["node", str(GENERATE_KEYS_SCRIPT)],
-            cwd=ROOT_DIR,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        out = result.stdout
-        priv_match = re.search(r"1\. ED25519_PRIVATE_KEY[^\n]*\n([^\n]+)", out)
-        tok_match = re.search(r"2\. ADMIN_TOKEN[^\n]*\n([^\n]+)", out)
-        if not priv_match or not tok_match:
-            raise RuntimeError("Failed to parse output from scripts/generate-keys.mjs")
-
+        print("Generating local ADMIN_TOKEN...")
+        admin_tok = secrets.token_hex(32)
         DEV_VARS_FILE.write_text(
-            f"ED25519_PRIVATE_KEY={priv_match.group(1).strip()}\n"
-            f"ADMIN_TOKEN={tok_match.group(1).strip()}\n"
+            f"ADMIN_TOKEN={admin_tok}\n"
             "GITHUB_PAT=\n",
             encoding="utf-8",
         )

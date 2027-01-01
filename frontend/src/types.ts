@@ -106,23 +106,6 @@ export interface DashboardStats {
   byApp: Array<{ app: string; count: number }>;
 }
 
-export interface VerifyResponse {
-  valid: boolean;
-  signatureValid: boolean;
-  isExpired: boolean;
-  isRevoked: boolean;
-  dbStatus: string;
-  decoded: {
-    lid: string;
-    app: string;
-    dev: string;
-    plan: LicensePlan;
-    exp: string;
-    cust: string;
-    iat: string;
-  } | null;
-}
-
 export interface ClientInstallationRecord {
   id: number;
   app_id: string;

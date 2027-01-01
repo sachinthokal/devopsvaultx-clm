@@ -7,7 +7,6 @@ import type {
   LicenseRecord,
   PlanAccentColor,
   PlanRecord,
-  VerifyResponse,
 } from './types';
 
 const API_URL_KEY = 'dvx_clm_api_url';
@@ -94,10 +93,6 @@ export class ApiClient {
     return this.request('/api/auth/check');
   }
 
-  getPublicKey(): Promise<{ algorithm: string; spkiBase64: string; pem: string }> {
-    return this.request('/api/public-key', {}, false);
-  }
-
   getStats(): Promise<DashboardStats> {
     return this.request('/api/stats');
   }
@@ -150,24 +145,6 @@ export class ApiClient {
     });
   }
 
-  importLicense(body: {
-    bundle?: string | LicenseBundle;
-    payload?: string;
-    sig?: string;
-    email?: string;
-    notes?: string;
-  }): Promise<{
-    license: LicenseRecord;
-    payload: string;
-    sig: string;
-    bundle: LicenseBundle;
-  }> {
-    return this.request('/api/licenses/import', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
-  }
-
   renewLicense(
     lid: string,
     body: {
@@ -207,21 +184,6 @@ export class ApiClient {
     return this.request(`/api/licenses/${encodeURIComponent(lid)}`, {
       method: 'DELETE',
     });
-  }
-
-  verifyLicense(body: {
-    payload?: string;
-    sig?: string;
-    bundle?: string;
-  }): Promise<VerifyResponse> {
-    return this.request(
-      '/api/licenses/verify',
-      {
-        method: 'POST',
-        body: JSON.stringify(body),
-      },
-      false,
-    );
   }
 
   listInstallations(params: {

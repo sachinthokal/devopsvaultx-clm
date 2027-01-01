@@ -186,7 +186,7 @@ function createEnv(): Env {
   };
 }
 
-test('GET /health and GET /api/public-key return expected metadata', async () => {
+test('GET /health returns expected metadata', async () => {
   const env = createEnv();
 
   const healthRes = await worker.fetch(
@@ -197,68 +197,9 @@ test('GET /health and GET /api/public-key return expected metadata', async () =>
   const health = (await healthRes.json()) as { ok: boolean; service: string };
   assert.equal(health.ok, true);
   assert.equal(health.service, 'dvx-clm');
-
-  const keyRes = await worker.fetch(
-    new Request('https://clm-api.devopsvaultx.com/api/public-key'),
-    env,
-  );
-  assert.equal(keyRes.status, 200);
-  const keyBody = (await keyRes.json()) as {
-    algorithm: string;
-    spkiBase64: string;
-    pem: string;
-  };
-  assert.equal(keyBody.algorithm, 'Ed25519');
-  assert.ok(keyBody.spkiBase64.length > 20);
-  assert.ok(keyBody.pem.includes('BEGIN PUBLIC KEY'));
 });
 
-test('POST /api/licenses/verify handles malformed bundle JSON and NOT_FOUND DB status', async () => {
-  const env = createEnv();
-
-  // 1. Malformed bundle string -> 400 (not 500)
-  const badRes = await worker.fetch(
-    new Request('https://clm-api.devopsvaultx.com/api/licenses/verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bundle: '{not-valid-json' }),
-    }),
-    env,
-  );
-  assert.equal(badRes.status, 400);
-
-  // 2. Valid signature but NOT_FOUND in DB -> valid: false
-  const payload = serializeLicensePayload({
-    lid: 'LIC-2026-9999',
-    app: 'retail-pos',
-    dev: 'DVXCLM-A1B-2C3D',
-    plan: 'ANNUAL_1Y',
-    exp: '2099-12-31T23:59:59Z',
-    cust: 'Test Shop',
-    iat: '2026-12-25T00:00:00Z',
-  });
-  const sig = await signPayload(payload, env.ED25519_PRIVATE_KEY);
-
-  const notFoundRes = await worker.fetch(
-    new Request('https://clm-api.devopsvaultx.com/api/licenses/verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ payload, sig }),
-    }),
-    env,
-  );
-  assert.equal(notFoundRes.status, 200);
-  const body = (await notFoundRes.json()) as {
-    valid: boolean;
-    signatureValid: boolean;
-    dbStatus: string;
-  };
-  assert.equal(body.signatureValid, true);
-  assert.equal(body.dbStatus, 'NOT_FOUND');
-  assert.equal(body.valid, false);
-});
-
-test('Admin license lifecycle: issue -> verify -> revoke -> delete', async () => {
+test('Admin license lifecycle: issue -> activate -> revoke -> delete', async () => {
   const env = createEnv();
   const authHeader = {
     Authorization: `Bearer ${env.ADMIN_TOKEN}`,
@@ -292,21 +233,26 @@ test('Admin license lifecycle: issue -> verify -> revoke -> delete', async () =>
     payload: string;
     sig: string;
   };
-  assert.match(issued.license.lid, /^LIC-\d{4}-0001-[A-Z0-9]{4}$/);
+  assert.match(
+    issued.license.lid,
+    /^DVX-ONE-CODE-LIC-\d{4}-0001-[A-Z0-9]{4}$/,
+  );
 
-  // Verify issued license
-  const verifyRes = await worker.fetch(
-    new Request('https://clm-api.devopsvaultx.com/api/licenses/verify', {
+  // Activate issued license on bound device
+  const actRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/licenses/activate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ payload: issued.payload, sig: issued.sig }),
+      body: JSON.stringify({
+        licenseId: issued.license.lid,
+        deviceId: 'DVXCLM-A1B-2C3D',
+      }),
     }),
     env,
   );
-  assert.equal(verifyRes.status, 200);
-  const verified = (await verifyRes.json()) as { valid: boolean; dbStatus: string };
-  assert.equal(verified.valid, true);
-  assert.equal(verified.dbStatus, 'ACTIVE');
+  assert.equal(actRes.status, 200);
+  const activated = (await actRes.json()) as { valid: boolean };
+  assert.equal(activated.valid, true);
 
   // Revoke license
   const revokeRes = await worker.fetch(
@@ -345,64 +291,6 @@ test('CORS omits Access-Control-Allow-Origin for untrusted origins', async () =>
     env,
   );
   assert.equal(res.headers.get('Access-Control-Allow-Origin'), null);
-});
-
-test('POST /api/licenses/import verifies Ed25519 bundle, imports into DB, and rejects duplicates or tampered signatures', async () => {
-  const env = createEnv();
-  const authHeader = {
-    Authorization: `Bearer ${env.ADMIN_TOKEN}`,
-    'Content-Type': 'application/json',
-  };
-
-  const payload = serializeLicensePayload({
-    lid: 'LIC-2027-0101',
-    app: 'retail-pos',
-    dev: 'DVXCLM-A1B-2C3D',
-    plan: 'ANNUAL_1Y',
-    exp: '2028-01-01T00:00:00Z',
-    cust: 'Offline Issued Shop',
-    iat: '2027-01-01T00:00:00Z',
-  });
-  const sig = await signPayload(payload, env.ED25519_PRIVATE_KEY);
-
-  // 1. Tampered signature -> 400
-  const badRes = await worker.fetch(
-    new Request('https://clm-api.devopsvaultx.com/api/licenses/import', {
-      method: 'POST',
-      headers: authHeader,
-      body: JSON.stringify({ bundle: JSON.stringify({ payload, sig: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' }) }),
-    }),
-    env,
-  );
-  assert.equal(badRes.status, 400);
-
-  // 2. Valid bundle -> 201 Created
-  const okRes = await worker.fetch(
-    new Request('https://clm-api.devopsvaultx.com/api/licenses/import', {
-      method: 'POST',
-      headers: authHeader,
-      body: JSON.stringify({
-        bundle: JSON.stringify({ payload, sig }),
-        email: 'shop@example.com',
-      }),
-    }),
-    env,
-  );
-  assert.equal(okRes.status, 201);
-  const imported = (await okRes.json()) as { license: LicenseRecord };
-  assert.equal(imported.license.lid, 'LIC-2027-0101');
-  assert.equal(imported.license.cust, 'Offline Issued Shop');
-
-  // 3. Duplicate import -> 409 Conflict
-  const dupRes = await worker.fetch(
-    new Request('https://clm-api.devopsvaultx.com/api/licenses/import', {
-      method: 'POST',
-      headers: authHeader,
-      body: JSON.stringify({ bundle: JSON.stringify({ payload, sig }) }),
-    }),
-    env,
-  );
-  assert.equal(dupRes.status, 409);
 });
 
 test('POST /api/licenses/activate auto-binds first device and rejects second device', async () => {
