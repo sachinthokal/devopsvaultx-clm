@@ -47,6 +47,7 @@ export interface LicenseRecord {
   cust: string;
   email: string | null;
   notes: string | null;
+  labels: string | null;
   iat: string;
   exp: string;
   status: LicenseStatus;
@@ -85,7 +86,6 @@ export interface ClientInstallationRecord {
 
 export interface Env {
   DB: D1Database;
-  ED25519_PRIVATE_KEY: string;
   ADMIN_TOKEN: string;
   GITHUB_PAT: string;
   UPDATE_TOKEN_SECRET?: string;

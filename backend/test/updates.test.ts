@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
 import test from 'node:test';
 import { serializeLicensePayload } from '../src/contract.ts';
 import {
   signDownloadToken,
-  signPayload,
   verifyDownloadToken,
 } from '../src/crypto.ts';
 import type { Env } from '../src/types.ts';
@@ -14,7 +12,21 @@ import {
   parseSha256Sums,
 } from '../src/updates.ts';
 
-function createMockDb(records: Record<string, { status: string }>): D1Database {
+function createMockDb(
+  records: Record<
+    string,
+    {
+      lid: string;
+      app: string;
+      dev: string;
+      plan: string;
+      exp: string;
+      cust: string;
+      iat: string;
+      status: string;
+    }
+  >,
+): D1Database {
   return {
     prepare(_sql: string) {
       return {
@@ -37,31 +49,53 @@ async function createTestFixture(opts?: {
   app?: string;
   dbStatus?: 'ACTIVE' | 'REVOKED' | 'MISSING';
 }) {
-  const { privateKey } = generateKeyPairSync('ed25519');
-  const pkcs8B64 = Buffer.from(
-    privateKey.export({ format: 'der', type: 'pkcs8' }),
-  ).toString('base64');
+  const lid = 'DVX-ONE-CODE-LIC-2026-0001-A1B2';
+  const app = opts?.app ?? 'retail-management-system';
+  const dev = opts?.dev ?? 'DVXCLM-A1B-2C3D';
+  const exp = opts?.exp ?? '2099-12-31T23:59:59Z';
+  const cust = 'Om Sai Brand Home';
+  const iat = '2026-12-25T00:00:00Z';
+  const plan = 'ANNUAL_1Y';
 
-  const lid = 'LIC-2026-0001';
   const payload = serializeLicensePayload({
     lid,
-    app: opts?.app ?? 'retail-management-system',
-    dev: opts?.dev ?? 'DVXCLM-A1B-2C3D',
-    plan: 'ANNUAL_1Y',
-    exp: opts?.exp ?? '2099-12-31T23:59:59Z',
-    cust: 'Om Sai Brand Home',
-    iat: '2026-12-25T00:00:00Z',
+    app,
+    dev,
+    plan,
+    exp,
+    cust,
+    iat,
   });
-  const sig = await signPayload(payload, pkcs8B64);
+  const sig = 'DVX-ONE-CODE';
 
-  const dbRecords: Record<string, { status: string }> = {};
+  const dbRecords: Record<
+    string,
+    {
+      lid: string;
+      app: string;
+      dev: string;
+      plan: string;
+      exp: string;
+      cust: string;
+      iat: string;
+      status: string;
+    }
+  > = {};
   if (opts?.dbStatus !== 'MISSING') {
-    dbRecords[lid] = { status: opts?.dbStatus ?? 'ACTIVE' };
+    dbRecords[lid] = {
+      lid,
+      app,
+      dev,
+      plan,
+      exp,
+      cust,
+      iat,
+      status: opts?.dbStatus ?? 'ACTIVE',
+    };
   }
 
   const env: Env = {
     DB: createMockDb(dbRecords),
-    ED25519_PRIVATE_KEY: pkcs8B64,
     ADMIN_TOKEN: 'test-admin-token',
     GITHUB_PAT: 'ghp_test_secret_token',
   };
@@ -232,14 +266,14 @@ test('POST /api/updates/latest returns update metadata and download token for ac
   assert.deepEqual(Array.from(bytes), [0x4d, 0x5a, 0x90, 0x00]);
 });
 
-test('POST /api/updates/latest returns 403 for invalid sig, wrong device, expired, revoked, or missing license', async () => {
+test('POST /api/updates/latest returns 403 for unknown, wrong device, expired, revoked, or missing license', async () => {
   const noFetch: typeof fetch = async () => {
     throw new Error('GitHub API must not be called for invalid licenses');
   };
 
-  // 1. Invalid signature
+  // 1. Unknown / missing licenseId
   {
-    const { env, payload } = await createTestFixture();
+    const { env } = await createTestFixture();
     const req = new Request('https://clm-api.devopsvaultx.com/api/updates/latest', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -247,8 +281,7 @@ test('POST /api/updates/latest returns 403 for invalid sig, wrong device, expire
         appId: 'retail-management-system',
         deviceId: 'DVXCLM-A1B-2C3D',
         currentVersion: '1.0.0',
-        licensePayload: payload,
-        licenseSig: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+        licenseId: 'DVX-ONE-CODE-LIC-2026-9999-XXXX',
       }),
     });
     const res = await handleLatestUpdate(req, env, {}, noFetch);

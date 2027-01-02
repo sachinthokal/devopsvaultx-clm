@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
 import test from 'node:test';
 import {
   buildCombinedBundle,
@@ -11,12 +10,7 @@ import {
   serializeLicensePayload,
 } from '../src/contract.ts';
 import { getCorsHeaders } from '../src/cors.ts';
-import {
-  constantTimeEqual,
-  derivePublicKeyFromPrivate,
-  signPayload,
-  verifyPayloadSignature,
-} from '../src/crypto.ts';
+import { constantTimeEqual } from '../src/crypto.ts';
 
 test('serializeLicensePayload produces exact minified JSON with exact key order', () => {
   const payload = serializeLicensePayload({
@@ -69,20 +63,9 @@ test('Device ID validation enforces DVXCLM-XXX-XXXX and explicit wildcard opt-in
   });
 });
 
-test('Ed25519 signing, public key derivation, and bundle verification', async () => {
-  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-  const pkcs8B64 = Buffer.from(
-    privateKey.export({ format: 'der', type: 'pkcs8' }),
-  ).toString('base64');
-  const expectedSpkiB64 = Buffer.from(
-    publicKey.export({ format: 'der', type: 'spki' }),
-  ).toString('base64');
-
-  const derived = await derivePublicKeyFromPrivate(pkcs8B64);
-  assert.equal(derived.spkiBase64, expectedSpkiB64);
-
+test('buildCombinedBundle and constantTimeEqual work as expected', () => {
   const payload = serializeLicensePayload({
-    lid: 'LIC-2026-0001',
+    lid: 'DVX-ONE-CODE-LIC-2026-0001-A1B2',
     app: 'retail-pos',
     dev: 'DVXCLM-A1B-2C3D',
     plan: 'ANNUAL_1Y',
@@ -91,19 +74,11 @@ test('Ed25519 signing, public key derivation, and bundle verification', async ()
     iat: '2026-12-25T00:00:00Z',
   });
 
-  const sig = await signPayload(payload, pkcs8B64);
-  const bundle = buildCombinedBundle(payload, sig);
+  const bundle = buildCombinedBundle(payload, 'DVX-ONE-CODE');
   assert.equal(bundle.payload, payload);
-  assert.equal(bundle.sig, sig);
-
-  assert.equal(
-    await verifyPayloadSignature(payload, sig, derived.cryptoKey),
-    true,
-  );
-  assert.equal(
-    await verifyPayloadSignature(payload + ' ', sig, derived.cryptoKey),
-    false,
-  );
+  assert.equal(bundle.sig, 'DVX-ONE-CODE');
+  assert.equal(constantTimeEqual('abc', 'abc'), true);
+  assert.equal(constantTimeEqual('abc', 'abd'), false);
 });
 
 test('CORS allows configured origins and localhost:5173', () => {

@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
 import test from 'node:test';
 import { serializeLicensePayload } from '../src/contract.ts';
-import { signPayload } from '../src/crypto.ts';
 import worker from '../src/index.ts';
 import type { Env, LicenseEventRecord, LicenseRecord } from '../src/types.ts';
 
@@ -66,6 +64,7 @@ function createInMemoryDb() {
                   cust,
                   email,
                   notes,
+                  labels,
                   iat,
                   exp,
                   payload,
@@ -78,6 +77,7 @@ function createInMemoryDb() {
                   string,
                   LicenseRecord['plan'],
                   string,
+                  string | null,
                   string | null,
                   string | null,
                   string,
@@ -99,6 +99,7 @@ function createInMemoryDb() {
                   cust,
                   email,
                   notes,
+                  labels,
                   iat,
                   exp,
                   status: 'ACTIVE',
@@ -125,6 +126,15 @@ function createInMemoryDb() {
                   details,
                   created_at: createdAt,
                 });
+                return { success: true };
+              }
+              if (sql.startsWith('UPDATE licenses SET labels = ?')) {
+                const [labels, updatedAt, lid] = args as [string | null, string, string];
+                const rec = licenses.get(lid);
+                if (rec) {
+                  rec.labels = labels;
+                  rec.updated_at = updatedAt;
+                }
                 return { success: true };
               }
               if (sql.includes("SET status = 'REVOKED'")) {
@@ -172,14 +182,8 @@ function createInMemoryDb() {
 }
 
 function createEnv(): Env {
-  const { privateKey } = generateKeyPairSync('ed25519');
-  const pkcs8B64 = Buffer.from(
-    privateKey.export({ format: 'der', type: 'pkcs8' }),
-  ).toString('base64');
-
   return {
     DB: createInMemoryDb(),
-    ED25519_PRIVATE_KEY: pkcs8B64,
     ADMIN_TOKEN: 'super-secret-admin-token',
     GITHUB_PAT: 'ghp_test',
     ALLOWED_ORIGIN: 'https://clm.devopsvaultx.com',
@@ -350,4 +354,58 @@ test('POST /api/licenses/activate auto-binds first device and rejects second dev
     env,
   );
   assert.equal(act2.status, 403);
+});
+
+test('POST /api/licenses/:lid/labels updates and clears custom labels', async () => {
+  const env = createEnv();
+  const authHeaders = {
+    Authorization: `Bearer ${env.ADMIN_TOKEN}`,
+    'Content-Type': 'application/json',
+  };
+
+  const issueRes = await worker.fetch(
+    new Request('https://clm-api.devopsvaultx.com/api/licenses', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        app: 'retail-pos',
+        dev: 'DVXCLM-A1B-2C3D',
+        plan: 'ANNUAL_1Y',
+        cust: 'Label Shop',
+      }),
+    }),
+    env,
+  );
+  assert.equal(issueRes.status, 201);
+  const issued = (await issueRes.json()) as { license: { lid: string } };
+
+  const setRes = await worker.fetch(
+    new Request(
+      `https://clm-api.devopsvaultx.com/api/licenses/${issued.license.lid}/labels`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ labels: ['VIP', 'Retail', 'vip'] }),
+      },
+    ),
+    env,
+  );
+  assert.equal(setRes.status, 200);
+  const setBody = (await setRes.json()) as { license: { labels: string | null } };
+  assert.equal(setBody.license.labels, 'VIP,Retail');
+
+  const clearRes = await worker.fetch(
+    new Request(
+      `https://clm-api.devopsvaultx.com/api/licenses/${issued.license.lid}/labels`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ labels: [] }),
+      },
+    ),
+    env,
+  );
+  assert.equal(clearRes.status, 200);
+  const clearBody = (await clearRes.json()) as { license: { labels: string | null } };
+  assert.equal(clearBody.license.labels, null);
 });

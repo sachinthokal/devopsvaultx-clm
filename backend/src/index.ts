@@ -9,7 +9,7 @@ import {
   SUPPORTED_PLANS,
 } from './contract.ts';
 import { getCorsHeaders } from './cors.ts';
-import { constantTimeEqual, signPayload } from './crypto.ts';
+import { constantTimeEqual } from './crypto.ts';
 import {
   handleCreatePlan,
   handleDeletePlan,
@@ -102,6 +102,26 @@ async function generateNextLicenseId(db: D1Database, year: number): Promise<stri
     }
   }
   return `${prefix}${String(nextNum).padStart(4, '0')}-${randomSuffix(4)}`;
+}
+
+function normalizeLabels(raw?: string | string[] | null): string | null {
+  const parts = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? raw.split(',')
+      : [];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const part of parts) {
+    const tag = String(part ?? '').trim().slice(0, 24);
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cleaned.push(tag);
+    if (cleaned.length >= 10) break;
+  }
+  return cleaned.length > 0 ? cleaned.join(',') : null;
 }
 
 async function recordEvent(
@@ -361,10 +381,10 @@ export default {
 
         if (q) {
           where.push(
-            `(lid LIKE ? OR cust LIKE ? OR dev LIKE ? OR app LIKE ? OR COALESCE(email, '') LIKE ? OR plan LIKE ? OR COALESCE(notes, '') LIKE ? OR status LIKE ?)`,
+            `(lid LIKE ? OR cust LIKE ? OR dev LIKE ? OR app LIKE ? OR COALESCE(email, '') LIKE ? OR plan LIKE ? OR COALESCE(notes, '') LIKE ? OR COALESCE(labels, '') LIKE ? OR status LIKE ?)`,
           );
           const like = `%${q}%`;
-          bindings.push(like, like, like, like, like, like, like, like);
+          bindings.push(like, like, like, like, like, like, like, like, like);
         }
         if (appFilter) {
           where.push(`app = ?`);
@@ -478,6 +498,7 @@ export default {
 
         const email = body.email?.trim() || null;
         const notes = body.notes?.trim() || null;
+        const labels = normalizeLabels((body as { labels?: string | string[] | null }).labels);
 
         let lid = '';
         let payload = '';
@@ -496,15 +517,13 @@ export default {
             iat,
           };
           payload = serializeLicensePayload(payloadObj);
-          sig = env.ED25519_PRIVATE_KEY
-            ? await signPayload(payload, env.ED25519_PRIVATE_KEY)
-            : 'KEYLESS';
+          sig = 'DVX-ONE-CODE';
 
           try {
             await env.DB.prepare(
               `INSERT INTO licenses (
-                lid, app, dev, plan, cust, email, notes, iat, exp, status, payload, sig, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`,
+                lid, app, dev, plan, cust, email, notes, labels, iat, exp, status, payload, sig, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`,
             )
               .bind(
                 lid,
@@ -514,6 +533,7 @@ export default {
                 cust,
                 email,
                 notes,
+                labels,
                 iat,
                 exp,
                 payload,
@@ -564,7 +584,7 @@ export default {
       }
 
       // Match /api/licenses/:lid and /api/licenses/:lid/:action
-      const licenseMatch = /^\/api\/licenses\/([^/]+)(?:\/(renew|revoke|reactivate))?$/.exec(
+      const licenseMatch = /^\/api\/licenses\/([^/]+)(?:\/(renew|revoke|reactivate|labels))?$/.exec(
         path,
       );
 
@@ -605,10 +625,6 @@ export default {
 
         // 9. Renew License
         if (request.method === 'POST' && action === 'renew') {
-          if (!env.ED25519_PRIVATE_KEY) {
-            return errorResponse('ED25519_PRIVATE_KEY secret is not configured.', 500, corsHeaders);
-          }
-
           const body = await parseJsonBody<{
             plan?: string;
             dev?: string;
@@ -672,9 +688,7 @@ export default {
             iat,
           };
           const payload = serializeLicensePayload(payloadObj);
-          const sig = env.ED25519_PRIVATE_KEY
-            ? await signPayload(payload, env.ED25519_PRIVATE_KEY)
-            : 'KEYLESS';
+          const sig = 'DVX-ONE-CODE';
           const bundle = buildCombinedBundle(payload, sig);
 
           await env.DB.prepare(
@@ -747,6 +761,31 @@ export default {
           return jsonResponse({ license: updated }, 200, corsHeaders);
         }
 
+        // 11b. Update License Labels
+        if (request.method === 'POST' && action === 'labels') {
+          const body = await parseJsonBody<{ labels?: string | string[] | null }>(request);
+          if (!body) {
+            return errorResponse('Invalid JSON request body.', 400, corsHeaders);
+          }
+
+          const normalized = normalizeLabels(body.labels);
+          const nowIso = formatUtcIsoSeconds(new Date());
+
+          await env.DB.prepare(
+            `UPDATE licenses SET labels = ?, updated_at = ? WHERE lid = ?`,
+          )
+            .bind(normalized, nowIso, lid)
+            .run();
+
+          const updated = await env.DB.prepare(
+            `SELECT * FROM licenses WHERE lid = ? LIMIT 1`,
+          )
+            .bind(lid)
+            .first<LicenseRecord>();
+
+          return jsonResponse({ license: updated }, 200, corsHeaders);
+        }
+
         // 11. Reactivate License
         if (request.method === 'POST' && action === 'reactivate') {
           const nowIso = formatUtcIsoSeconds(new Date());
@@ -764,6 +803,31 @@ export default {
             .run();
 
           await recordEvent(env.DB, lid, 'REACTIVATED', {}, nowIso);
+
+          const updated = await env.DB.prepare(
+            `SELECT * FROM licenses WHERE lid = ? LIMIT 1`,
+          )
+            .bind(lid)
+            .first<LicenseRecord>();
+
+          return jsonResponse({ license: updated }, 200, corsHeaders);
+        }
+
+        // 11b. Update License Labels
+        if (request.method === 'POST' && action === 'labels') {
+          const body = await parseJsonBody<{ labels?: string | string[] | null }>(request);
+          if (!body) {
+            return errorResponse('Invalid JSON request body.', 400, corsHeaders);
+          }
+
+          const normalized = normalizeLabels(body.labels);
+          const nowIso = formatUtcIsoSeconds(new Date());
+
+          await env.DB.prepare(
+            `UPDATE licenses SET labels = ?, updated_at = ? WHERE lid = ?`,
+          )
+            .bind(normalized, nowIso, lid)
+            .run();
 
           const updated = await env.DB.prepare(
             `SELECT * FROM licenses WHERE lid = ? LIMIT 1`,

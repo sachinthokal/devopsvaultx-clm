@@ -83,6 +83,7 @@ export interface LicenseRecord {
   cust: string;
   email: string | null;
   notes: string | null;
+  labels: string | null;
   iat: string;
   exp: string;
   status: 'ACTIVE' | 'REVOKED';

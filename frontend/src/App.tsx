@@ -860,7 +860,7 @@ export default function App() {
         <div className="toolbar">
           <input
             className="input search-input"
-            placeholder="Search by License ID, Customer, Email, Device ID, App, Plan, Notes..."
+            placeholder="Search by License ID, Device ID, Customer, Email, App, Plan, Labels..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -906,7 +906,9 @@ export default function App() {
           <table className="responsive-table">
             <thead>
               <tr>
+                <th>Labels</th>
                 <th>License ID</th>
+                <th>Device ID</th>
                 <th>Customer</th>
                 <th>App</th>
                 <th>Plan</th>
@@ -917,7 +919,7 @@ export default function App() {
             <tbody>
               {licenses.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: 32 }}>
+                  <td colSpan={8} style={{ textAlign: 'center', padding: 32 }}>
                     <span className="muted">
                       {loading ? 'Loading licenses...' : 'No licenses found.'}
                     </span>
@@ -933,8 +935,24 @@ export default function App() {
                       className="clickable-row"
                       onClick={() => void openDetail(lic.lid)}
                     >
+                      <td data-label="Labels">
+                        {parseLabels(lic.labels).length === 0 ? (
+                          <span className="muted">—</span>
+                        ) : (
+                          <div className="labels-list">
+                            {parseLabels(lic.labels).map((tag) => (
+                              <span key={tag} className="label-chip">
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
                       <td data-label="License ID" className="mono nowrap">
                         {lic.lid}
+                      </td>
+                      <td data-label="Device ID" className="mono nowrap">
+                        {lic.dev}
                       </td>
                       <td data-label="Customer">
                         <div className="cell-title">{lic.cust}</div>
@@ -1092,11 +1110,20 @@ export default function App() {
         />
       )}
 
-      {detailData && (
+      {detailData && client && (
         <LicenseDetailModal
+          client={client}
           license={detailData.license}
           events={detailData.events}
           onClose={() => setDetailData(null)}
+          onLabelsUpdated={(updated) => {
+            setDetailData((prev) =>
+              prev ? { ...prev, license: updated } : prev,
+            );
+            setLicenses((prev) =>
+              prev.map((item) => (item.lid === updated.lid ? updated : item)),
+            );
+          }}
           onRenew={() => {
             const target = detailData.license;
             setDetailData(null);
@@ -1264,7 +1291,7 @@ function IssueLicenseModal({
               </div>
               <div className="actions-row" style={{ gap: 8 }}>
                 {effectivePrice !== null && (
-                  <strong>{formatInr(effectivePrice)}</strong>
+                  <strong>{effectivePrice === 0 ? 'FREE' : formatInr(effectivePrice)}</strong>
                 )}
                 {selectedPlanObj.discount_percent > 0 && (
                   <span className="plan-discount-pill">
@@ -1352,7 +1379,7 @@ function RenewLicenseModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal modal-compact" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Renew {license.lid}</h2>
           <button type="button" className="btn btn-sm" onClick={onClose}>
@@ -1420,33 +1447,85 @@ function RenewLicenseModal({
   );
 }
 
+function parseLabels(raw?: string | null): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 function LicenseDetailModal({
+  client,
   license,
   events,
   onClose,
+  onLabelsUpdated,
   onRenew,
   onRevoke,
   onReactivate,
   onDelete,
 }: {
+  client: ApiClient;
   license: LicenseRecord;
   events: LicenseEventRecord[];
   onClose: () => void;
+  onLabelsUpdated: (updated: LicenseRecord) => void;
   onRenew: () => void;
   onRevoke: () => void;
   onReactivate: () => void;
   onDelete: () => void;
 }) {
   const [modalTab, setModalTab] = useState<'overview' | 'audit'>('overview');
+  const [labelInput, setLabelInput] = useState('');
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [labelsSaving, setLabelsSaving] = useState(false);
+  const [labelsError, setLabelsError] = useState<string | null>(null);
+  const currentLabels = parseLabels(license.labels);
   const { clientReplyText, gmailHref, whatsappHref } =
     buildClientReply(license);
   const eff = getEffectiveStatus(license);
   const daysLeft = formatDaysRemaining(license.exp);
   const isExpPassed = Date.parse(license.exp) < Date.now();
 
+  async function persistLabels(nextLabels: string[]) {
+    setLabelsSaving(true);
+    setLabelsError(null);
+    try {
+      const res = await client.updateLicenseLabels(license.lid, nextLabels);
+      onLabelsUpdated(res.license);
+      setLabelInput('');
+      setEditingIndex(null);
+    } catch (err) {
+      setLabelsError(err instanceof Error ? err.message : 'Failed to update labels');
+    } finally {
+      setLabelsSaving(false);
+    }
+  }
+
+  function handleSaveLabel() {
+    const clean = labelInput.trim();
+    if (!clean) return;
+    if (editingIndex !== null) {
+      const next = currentLabels.map((item, idx) =>
+        idx === editingIndex ? clean : item,
+      );
+      void persistLabels(next);
+    } else {
+      const exists = currentLabels.some(
+        (item) => item.toLowerCase() === clean.toLowerCase(),
+      );
+      if (exists) {
+        setLabelInput('');
+        return;
+      }
+      void persistLabels([...currentLabels, clean]);
+    }
+  }
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal modal-compact" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div className="brand-title-row">
             <h2>
@@ -1508,15 +1587,12 @@ function LicenseDetailModal({
               </div>
               <div>
                 <div className="detail-item-label">Validity</div>
-                <div className="detail-item-value">
-                  <div>
+                <div className="detail-item-value actions-row" style={{ gap: 8 }}>
+                  <span>
                     {formatShortDate(license.iat)} → {formatShortDate(license.exp)}
-                  </div>
+                  </span>
                   {eff !== 'REVOKED' && daysLeft && (
-                    <span
-                      className={`days-pill ${daysLeft.cls}`}
-                      style={{ marginTop: 4 }}
-                    >
+                    <span className={`days-pill ${daysLeft.cls}`}>
                       {daysLeft.label}
                     </span>
                   )}
@@ -1542,50 +1618,137 @@ function LicenseDetailModal({
               )}
             </div>
 
-            <div className="modal-section-card">
-              <div className="modal-section-title">
-                <span>License Lifecycle</span>
-                {license.status === 'REVOKED' && isExpPassed && (
-                  <span className="muted" style={{ textTransform: 'none', fontWeight: 500 }}>
-                    Expired — renew to restore access
-                  </span>
-                )}
-              </div>
-              <div className="actions-row">
-                <button
-                  type="button"
-                  className={`btn btn-sm${license.status === 'REVOKED' && isExpPassed ? ' btn-primary' : ''}`}
-                  onClick={onRenew}
-                >
-                  Renew
-                </button>
-                {license.status === 'ACTIVE' ? (
+            <div className="modal-two-col">
+              <div className="modal-section-card" style={{ marginBottom: 0 }}>
+                <div className="modal-section-title">
+                  <span>License Lifecycle</span>
+                  {license.status === 'REVOKED' && isExpPassed && (
+                    <span className="muted" style={{ textTransform: 'none', fontWeight: 500 }}>
+                      Expired
+                    </span>
+                  )}
+                </div>
+                <div className="actions-row">
                   <button
                     type="button"
-                    className="btn btn-sm btn-danger"
-                    onClick={onRevoke}
+                    className={`btn btn-sm${license.status === 'REVOKED' && isExpPassed ? ' btn-primary' : ''}`}
+                    onClick={onRenew}
                   >
-                    Revoke
+                    Renew
                   </button>
-                ) : (
-                  <>
-                    {!isExpPassed && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-primary"
-                        onClick={onReactivate}
-                      >
-                        Reactivate
-                      </button>
-                    )}
+                  {license.status === 'ACTIVE' ? (
                     <button
                       type="button"
                       className="btn btn-sm btn-danger"
-                      onClick={onDelete}
+                      onClick={onRevoke}
                     >
-                      Delete
+                      Revoke
                     </button>
-                  </>
+                  ) : (
+                    <>
+                      {!isExpPassed && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={onReactivate}
+                        >
+                          Reactivate
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        onClick={onDelete}
+                      >
+                        Delete
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="modal-section-card" style={{ marginBottom: 0 }}>
+                <div className="modal-section-title">
+                  <span>Labels</span>
+                  {currentLabels.length > 0 && (
+                    <span className="muted" style={{ textTransform: 'none', fontWeight: 500 }}>
+                      Click to edit
+                    </span>
+                  )}
+                </div>
+                {currentLabels.length > 0 && (
+                  <div className="labels-list" style={{ marginBottom: 6 }}>
+                    {currentLabels.map((tag, idx) => (
+                      <span key={tag} className="label-chip">
+                        <button
+                          type="button"
+                          className="label-chip-btn"
+                          title="Edit label"
+                          disabled={labelsSaving}
+                          onClick={() => {
+                            setEditingIndex(idx);
+                            setLabelInput(tag);
+                          }}
+                        >
+                          {tag}
+                        </button>
+                        <button
+                          type="button"
+                          className="label-chip-remove"
+                          title="Remove label"
+                          disabled={labelsSaving}
+                          onClick={() => {
+                            const next = currentLabels.filter((_, i) => i !== idx);
+                            void persistLabels(next);
+                          }}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="label-input-row" style={{ marginTop: 0 }}>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={labelInput}
+                    disabled={labelsSaving}
+                    onChange={(e) => setLabelInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSaveLabel();
+                      }
+                    }}
+                    placeholder="Add label (VIP, Paid)..."
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={labelsSaving || !labelInput.trim()}
+                    onClick={handleSaveLabel}
+                  >
+                    {editingIndex !== null ? 'Save' : 'Add'}
+                  </button>
+                  {editingIndex !== null && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={labelsSaving}
+                      onClick={() => {
+                        setEditingIndex(null);
+                        setLabelInput('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+                {labelsError && (
+                  <div className="alert-error" style={{ marginTop: 6 }}>
+                    {labelsError}
+                  </div>
                 )}
               </div>
             </div>
@@ -1691,8 +1854,8 @@ function InstallationDetailModal({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className="modal"
-        style={{ maxWidth: 620 }}
+        className="modal modal-compact"
+        style={{ maxWidth: 760 }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
@@ -1722,23 +1885,22 @@ function InstallationDetailModal({
           </div>
         </div>
 
-        <div
-          className="detail-grid"
-          style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', marginBottom: 0 }}
-        >
-          <div>
+        <div className="detail-grid install-detail-grid">
+          <div className="install-detail-cell">
             <div className="detail-item-label">App ID</div>
-            <div className="detail-item-value" style={{ marginTop: 4 }}>
+            <div className="detail-item-value">
               <span className="tag tag-app">{installation.app_id}</span>
             </div>
           </div>
-          <div>
+          <div className="install-detail-cell">
             <div className="detail-item-label">Device ID</div>
-            <div className="detail-item-value mono">{installation.device_id}</div>
+            <div className="detail-item-value">
+              <span className="tag tag-version mono">{installation.device_id}</span>
+            </div>
           </div>
-          <div>
+          <div className="install-detail-cell">
             <div className="detail-item-label">Plan</div>
-            <div className="detail-item-value" style={{ marginTop: 4 }}>
+            <div className="detail-item-value">
               {installation.plan ? (
                 <span className="badge badge-plan">{installation.plan}</span>
               ) : (
@@ -1746,9 +1908,9 @@ function InstallationDetailModal({
               )}
             </div>
           </div>
-          <div>
+          <div className="install-detail-cell">
             <div className="detail-item-label">App Version</div>
-            <div className="detail-item-value" style={{ marginTop: 4 }}>
+            <div className="detail-item-value">
               {installation.app_version ? (
                 <span className="tag tag-version">v{installation.app_version}</span>
               ) : (
@@ -1756,35 +1918,10 @@ function InstallationDetailModal({
               )}
             </div>
           </div>
-          <div>
-            <div className="detail-item-label">Validity</div>
-            <div className="detail-item-value">
-              <div className="expiry-stack">
-                <span>
-                  {formatShortDate(installation.activated_at)} →{' '}
-                  {formatShortDate(installation.expiry_date)}
-                </span>
-                {daysLeft && statusUpper !== 'REVOKED' && (
-                  <span className={`days-pill ${daysLeft.cls}`}>
-                    {daysLeft.label}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-          <div>
-            <div className="detail-item-label">Last Event</div>
-            <div className="detail-item-value" style={{ marginTop: 4 }}>
-              <span className="tag tag-event">
-                {formatEventLabel(installation.last_event)}
-              </span>
-            </div>
-          </div>
-          <div>
+          <div className="install-detail-cell">
             <div className="detail-item-label">Operating System</div>
             <div
               className="detail-item-value"
-              style={{ marginTop: 4 }}
               title={installation.os ?? undefined}
             >
               {osLabel ? (
@@ -1794,7 +1931,29 @@ function InstallationDetailModal({
               )}
             </div>
           </div>
-          <div>
+          <div className="install-detail-cell">
+            <div className="detail-item-label">Last Event</div>
+            <div className="detail-item-value">
+              <span className="tag tag-event">
+                {formatEventLabel(installation.last_event)}
+              </span>
+            </div>
+          </div>
+          <div className="install-detail-cell install-validity-cell">
+            <div className="detail-item-label">Validity</div>
+            <div className="detail-item-value actions-row nowrap" style={{ gap: 8 }}>
+              <span>
+                {formatShortDate(installation.activated_at)} →{' '}
+                {formatShortDate(installation.expiry_date)}
+              </span>
+              {daysLeft && statusUpper !== 'REVOKED' && (
+                <span className={`days-pill ${daysLeft.cls}`}>
+                  {daysLeft.label}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="install-detail-cell">
             <div className="detail-item-label">Last Seen</div>
             <div
               className="detail-item-value"
@@ -2220,7 +2379,36 @@ function PlansModal({
                 />
               </div>
               <div className="field">
-                <label>Base Price (₹ INR) *</label>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 6,
+                  }}
+                >
+                  <label style={{ marginBottom: 0 }}>Base Price (₹ INR) *</label>
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    style={{
+                      padding: '2px 8px',
+                      fontSize: '0.68rem',
+                      color: Number(priceInr) === 0 ? '#6ee7b7' : undefined,
+                      borderColor:
+                        Number(priceInr) === 0
+                          ? 'rgba(16, 185, 129, 0.45)'
+                          : undefined,
+                    }}
+                    onClick={() => {
+                      setPriceInr('0');
+                      setDiscountPercent('0');
+                      if (!offerTag.trim()) setOfferTag('FREE');
+                    }}
+                  >
+                    {Number(priceInr) === 0 ? 'FREE (₹0) ✓' : 'Make Free (₹0)'}
+                  </button>
+                </div>
                 <input
                   className="input mono"
                   type="number"
@@ -2234,12 +2422,12 @@ function PlansModal({
 
             <div className="grid-2">
               <div className="field">
-                <label>Discount (% Off, 0–95)</label>
+                <label>Discount (% Off, 0–100)</label>
                 <input
                   className="input mono"
                   type="number"
                   min={0}
-                  max={95}
+                  max={100}
                   value={discountPercent}
                   onChange={(e) => setDiscountPercent(e.target.value)}
                 />
@@ -2366,7 +2554,9 @@ function PlansModal({
                       {p.label}
                     </h3>
                     <div className="plan-price-row">
-                      <span className="plan-price">{formatInr(finalPrice)}</span>
+                      <span className="plan-price">
+                        {finalPrice === 0 ? 'FREE' : formatInr(finalPrice)}
+                      </span>
                       {hasDiscount && (
                         <>
                           <span className="plan-price-old">

@@ -1,8 +1,6 @@
 import {
-  derivePublicKeyFromPrivate,
   signDownloadToken,
   verifyDownloadToken,
-  verifyPayloadSignature,
 } from './crypto.ts';
 import type { Env, LicensePayloadObject } from './types.js';
 
@@ -28,12 +26,13 @@ export interface LatestUpdateRequestBody {
   appId?: string;
   deviceId?: string;
   currentVersion?: string;
+  licenseId?: string;
   licensePayload?: string;
   licenseSig?: string;
 }
 
 function getTokenSigningSecret(env: Env): string {
-  return env.UPDATE_TOKEN_SECRET?.trim() || env.ED25519_PRIVATE_KEY;
+  return env.UPDATE_TOKEN_SECRET?.trim() || env.ADMIN_TOKEN;
 }
 
 function githubHeaders(githubPat: string, accept: string): Record<string, string> {
@@ -83,78 +82,77 @@ export async function validateActiveLicense(
   env: Env,
   nowMs = Date.now(),
 ): Promise<{ ok: true; decoded: LicensePayloadObject } | { ok: false }> {
-  if (
-    typeof body.licensePayload !== 'string' ||
-    typeof body.licenseSig !== 'string' ||
-    typeof body.deviceId !== 'string' ||
-    !body.licensePayload.trim() ||
-    !body.licenseSig.trim() ||
-    !body.deviceId.trim()
-  ) {
+  if (typeof body.deviceId !== 'string' || !body.deviceId.trim()) {
     return { ok: false };
   }
 
-  const { cryptoKey } = await derivePublicKeyFromPrivate(env.ED25519_PRIVATE_KEY);
-  const signatureValid = await verifyPayloadSignature(
-    body.licensePayload,
-    body.licenseSig,
-    cryptoKey,
-  );
-  if (!signatureValid) {
-    return { ok: false };
-  }
-
-  let decoded: LicensePayloadObject;
-  try {
-    decoded = JSON.parse(body.licensePayload) as LicensePayloadObject;
-  } catch {
-    return { ok: false };
-  }
-
-  if (
-    !decoded ||
-    typeof decoded.lid !== 'string' ||
-    !decoded.lid ||
-    typeof decoded.app !== 'string' ||
-    !decoded.app ||
-    typeof decoded.dev !== 'string' ||
-    !decoded.dev ||
-    typeof decoded.exp !== 'string'
-  ) {
-    return { ok: false };
-  }
-
-  if (decoded.app !== EXPECTED_UPDATE_APP_ID) {
-    return { ok: false };
-  }
-
-  if (typeof body.appId === 'string' && body.appId.trim().length > 0) {
-    if (decoded.app !== body.appId.trim()) {
+  let lid = typeof body.licenseId === 'string' ? body.licenseId.trim().toUpperCase() : '';
+  if (!lid && typeof body.licensePayload === 'string' && body.licensePayload.trim()) {
+    try {
+      const parsed = JSON.parse(body.licensePayload) as Partial<LicensePayloadObject>;
+      if (typeof parsed.lid === 'string') {
+        lid = parsed.lid.trim().toUpperCase();
+      }
+    } catch {
       return { ok: false };
     }
   }
 
-  const normalizedDeviceId = body.deviceId.trim().toUpperCase();
-  if (decoded.dev !== '*' && decoded.dev.toUpperCase() !== normalizedDeviceId) {
-    return { ok: false };
-  }
-
-  const expMs = Date.parse(decoded.exp);
-  if (!Number.isFinite(expMs) || expMs < nowMs) {
+  if (!lid) {
     return { ok: false };
   }
 
   const dbRecord = await env.DB.prepare(
-    `SELECT status FROM licenses WHERE lid = ? LIMIT 1`,
+    `SELECT lid, app, dev, plan, exp, cust, iat, status FROM licenses WHERE lid = ? LIMIT 1`,
   )
-    .bind(decoded.lid)
-    .first<{ status: string }>();
+    .bind(lid)
+    .first<{
+      lid: string;
+      app: string;
+      dev: string;
+      plan: string;
+      exp: string;
+      cust: string;
+      iat: string;
+      status: string;
+    }>();
 
   if (!dbRecord || dbRecord.status !== 'ACTIVE') {
     return { ok: false };
   }
 
-  return { ok: true, decoded };
+  if (dbRecord.app !== EXPECTED_UPDATE_APP_ID) {
+    return { ok: false };
+  }
+
+  if (typeof body.appId === 'string' && body.appId.trim().length > 0) {
+    if (dbRecord.app !== body.appId.trim()) {
+      return { ok: false };
+    }
+  }
+
+  const normalizedDeviceId = body.deviceId.trim().toUpperCase();
+  if (dbRecord.dev !== '*' && dbRecord.dev.toUpperCase() !== normalizedDeviceId) {
+    return { ok: false };
+  }
+
+  const expMs = Date.parse(dbRecord.exp);
+  if (!Number.isFinite(expMs) || expMs < nowMs) {
+    return { ok: false };
+  }
+
+  return {
+    ok: true,
+    decoded: {
+      lid: dbRecord.lid,
+      app: dbRecord.app,
+      dev: dbRecord.dev,
+      plan: dbRecord.plan,
+      exp: dbRecord.exp,
+      cust: dbRecord.cust,
+      iat: dbRecord.iat,
+    },
+  };
 }
 
 export async function handleLatestUpdate(
@@ -163,9 +161,9 @@ export async function handleLatestUpdate(
   corsHeaders: Record<string, string>,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
-  if (!env.ED25519_PRIVATE_KEY) {
+  if (!getTokenSigningSecret(env)) {
     return new Response(
-      JSON.stringify({ error: 'Server signing key not configured.' }),
+      JSON.stringify({ error: 'Server token secret not configured.' }),
       {
         status: 500,
         headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders },
@@ -301,9 +299,9 @@ export async function handleDownloadUpdate(
   corsHeaders: Record<string, string>,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
-  if (!env.ED25519_PRIVATE_KEY) {
+  if (!getTokenSigningSecret(env)) {
     return new Response(
-      JSON.stringify({ error: 'Server signing key not configured.' }),
+      JSON.stringify({ error: 'Server token secret not configured.' }),
       {
         status: 500,
         headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders },

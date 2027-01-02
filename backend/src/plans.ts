@@ -179,9 +179,9 @@ function validatePlanFields(body: PlanInputBody) {
   if (
     !Number.isInteger(discountPercent) ||
     discountPercent < 0 ||
-    discountPercent > 95
+    discountPercent > 100
   ) {
-    return { error: 'Discount percent must be an integer between 0 and 95.' };
+    return { error: 'Discount percent must be an integer between 0 and 100.' };
   }
 
   const offerTag =

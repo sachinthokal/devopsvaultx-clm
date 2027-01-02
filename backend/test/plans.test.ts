@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
 import test from 'node:test';
 import worker from '../src/index.ts';
 import type { Env, LicenseRecord, PlanRecord } from '../src/types.ts';
@@ -151,6 +150,7 @@ function createPlansDb() {
                   cust,
                   email,
                   notes,
+                  labels,
                   iat,
                   exp,
                   payload,
@@ -163,6 +163,7 @@ function createPlansDb() {
                   string,
                   string,
                   string,
+                  string | null,
                   string | null,
                   string | null,
                   string,
@@ -181,6 +182,7 @@ function createPlansDb() {
                   cust,
                   email,
                   notes,
+                  labels,
                   iat,
                   exp,
                   status: 'ACTIVE',
@@ -205,14 +207,8 @@ function createPlansDb() {
 }
 
 function createEnv(): Env {
-  const { privateKey } = generateKeyPairSync('ed25519');
-  const pkcs8B64 = Buffer.from(
-    privateKey.export({ format: 'der', type: 'pkcs8' }),
-  ).toString('base64');
-
   return {
     DB: createPlansDb(),
-    ED25519_PRIVATE_KEY: pkcs8B64,
     ADMIN_TOKEN: 'plans-test-token',
     GITHUB_PAT: 'ghp_test',
     ALLOWED_ORIGIN: 'https://clm.devopsvaultx.com',

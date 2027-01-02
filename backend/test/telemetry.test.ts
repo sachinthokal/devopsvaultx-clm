@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
 import test from 'node:test';
 import worker from '../src/index.ts';
 import type { ClientInstallationRecord, Env } from '../src/types.ts';
@@ -201,14 +200,8 @@ function createEnv(
     { status: string; revoke_reason: string | null; exp?: string; plan?: string }
   > = {},
 ): Env {
-  const { privateKey } = generateKeyPairSync('ed25519');
-  const pkcs8B64 = Buffer.from(
-    privateKey.export({ format: 'der', type: 'pkcs8' }),
-  ).toString('base64');
-
   return {
     DB: createTelemetryDb(licensesMap),
-    ED25519_PRIVATE_KEY: pkcs8B64,
     ADMIN_TOKEN: 'telemetry-test-admin-token',
     GITHUB_PAT: 'ghp_test',
     ALLOWED_ORIGIN: 'https://clm.devopsvaultx.com',

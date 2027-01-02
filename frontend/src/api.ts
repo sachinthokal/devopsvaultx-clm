@@ -180,6 +180,16 @@ export class ApiClient {
     });
   }
 
+  updateLicenseLabels(
+    lid: string,
+    labels: string[],
+  ): Promise<{ license: LicenseRecord }> {
+    return this.request(`/api/licenses/${encodeURIComponent(lid)}/labels`, {
+      method: 'POST',
+      body: JSON.stringify({ labels }),
+    });
+  }
+
   deleteLicense(lid: string): Promise<{ deleted: boolean; lid: string }> {
     return this.request(`/api/licenses/${encodeURIComponent(lid)}`, {
       method: 'DELETE',
